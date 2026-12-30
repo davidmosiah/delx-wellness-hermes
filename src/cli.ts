@@ -1,3 +1,4 @@
+import { shellWord } from "./paths.js";
 import { parseArgs, resolveSetupDryRun, resolveWriteFlag } from "./cli-args.js";
 import { CONNECTOR_PRESETS, formatConnectorPresets, type ConnectorId } from "./connector-presets.js";
 import { doctorDelxWellnessHermesProfile, formatDoctorReport } from "./doctor.js";
@@ -265,10 +266,10 @@ function formatStatusReport(report: DoctorReport): string {
 
   if (!installed) {
     lines.push("");
-    lines.push(`Not installed yet — run: npx -y delx-wellness-hermes setup --profile ${report.profileName}`);
+    lines.push(`Not installed yet — run: npx -y delx-wellness-hermes setup --profile ${shellWord(report.profileName)}`);
   } else if (!report.ready) {
     lines.push("");
-    lines.push(`For details and fixes, run: npx -y delx-wellness-hermes doctor --profile ${report.profileName}`);
+    lines.push(`For details and fixes, run: npx -y delx-wellness-hermes doctor --profile ${shellWord(report.profileName)}`);
   }
 
   return lines.join("\n");
@@ -290,7 +291,7 @@ function formatUninstallResult(result: UninstallResult): string {
   if (result.dryRun) {
     lines.push("");
     lines.push("Would archive this profile if its installation metadata matches.");
-    lines.push(`Re-run with --write to apply: npx -y delx-wellness-hermes uninstall --profile ${result.profileName} --write`);
+    lines.push(`Re-run with --write to apply: npx -y delx-wellness-hermes uninstall --profile ${shellWord(result.profileName)} --write`);
     return lines.join("\n");
   }
 

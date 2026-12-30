@@ -118,22 +118,59 @@ export async function installBundledSkills(source: string, target: string): Prom
   }
 }
 
-/** Keep a private copy before a change. Exclusive creation protects a fresh
- * target, and rename publishes a complete file for an existing target. */
-export async function saveProfileFile(file: string, data: Buffer | string, mode = 0o600, createOnly = false): Promise<void> {
+
+/** Keep one writer per file. An existing lock is never removed by a contender.
+ * A caller that merged a prior snapshot must supply it, including null for a
+ * missing file. This keeps a stale merge from undoing a concurrent edit. */
+export async function saveProfileFile(
+  file: string, data: Buffer | string, mode = 0o600, createOnly = false,
+  expected?: Buffer | null
+): Promise<void> {
   await assertNotSymlink(file);
-  const bytes = Buffer.from(data);
-  const previous = await fs.readFile(file).catch(error => {
-    if (notFound(error)) return undefined;
+  await fs.mkdir(path.dirname(file), {recursive: true, mode: 0o700});
+  const lock = file + ".install-lock";
+  const guard = await fs.open(lock, "wx", 0o600).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "EEXIST") throw new Error("Profile file is locked. Check for another installer before retrying.");
     throw error;
   });
-  if (previous && createOnly) return;
-  if (previous?.equals(bytes)) {
+  try {
+    await writeLocked(file, data, mode, createOnly, expected);
+  } finally {
+    await guard.close();
+    await fs.unlink(lock);
+  }
+}
+
+export async function readProfileSnapshot(file: string): Promise<Buffer | null> {
+  await assertNotSymlink(file);
+  try { return await fs.readFile(file); }
+  catch (error) {
+    if (notFound(error)) return null;
+    throw error;
+  }
+}
+
+async function writeLocked(
+  file: string, data: Buffer | string, mode: number, createOnly: boolean,
+  expected?: Buffer | null
+): Promise<void> {
+  const bytes = Buffer.from(data);
+  const previous = await readProfileSnapshot(file);
+  if (expected !== undefined && !(expected === null ? previous === null : previous?.equals(expected))) {
+    throw new Error("Profile changed during setup. Retry with the updated configuration.");
+  }
+  if (previous && createOnly) {
     await fs.chmod(file, mode);
     return;
   }
-  await fs.mkdir(path.dirname(file), {recursive: true, mode: 0o700});
   const id = randomUUID();
+  if (previous?.equals(bytes)) {
+    if (expected !== undefined) {
+      await fs.writeFile(file + ".bak." + id, previous, {flag: "wx", mode: 0o600});
+    }
+    await fs.chmod(file, mode);
+    return;
+  }
   const tmp = file + ".new-" + id;
   const handle = await fs.open(tmp, "wx", mode);
   try {
@@ -152,5 +189,19 @@ export async function saveProfileFile(file: string, data: Buffer | string, mode 
     await fs.rename(tmp, file);
   } finally {
     await fs.unlink(tmp).catch(() => undefined);
+  }
+}
+
+/** Serialize a complete install so metadata and the config describe the same selection. */
+export async function withInstallLock<T>(home: string, action: () => Promise<T>): Promise<T> {
+  const lock = path.join(home, ".wellness-install-lock");
+  const guard = await fs.open(lock, "wx", 0o600).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "EEXIST") throw new Error("Another installation may be in progress. Check the profile lock before retrying.");
+    throw error;
+  });
+  try { return await action(); }
+  finally {
+    await guard.close();
+    await fs.unlink(lock);
   }
 }

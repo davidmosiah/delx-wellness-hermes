@@ -1,3 +1,4 @@
+import { shellWord } from "./paths.js";
 import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -59,7 +60,7 @@ export async function setupDelxWellnessHermes(options: SetupOptions = {}): Promi
       modelConfigured: false,
       install,
       nextSteps: [
-        `Review the config preview, then run: npx -y delx-wellness-hermes setup --profile ${profileName}`,
+        confirmationStep(profileName, options),
         "Nothing was written in dry-run mode."
       ]
     };
@@ -106,7 +107,7 @@ export function formatSetupResult(result: SetupResult): string {
     lines.push("");
     lines.push(
       "WARNING: Hermes not detected — MCP/chat checks skipped. " +
-        `Install Hermes and run 'npx -y delx-wellness-hermes doctor --profile ${result.profileName} --run-hermes' to validate.`
+        `Install Hermes and run 'npx -y delx-wellness-hermes doctor --profile ${shellWord(result.profileName)} --run-hermes' to validate.`
     );
   }
 
@@ -131,7 +132,7 @@ export function formatSetupResult(result: SetupResult): string {
       }
       if (result.hermesDetected && !result.modelConfigured) {
         lines.push(
-          `- needs attention model: no model configured; run 'hermes -p ${result.profileName} model' before chatting`
+          `- needs attention model: no model configured; run 'hermes -p ${shellWord(result.profileName)} model' before chatting`
         );
       }
     }
@@ -206,9 +207,9 @@ function nextStepsFor(options: {
   if (!options.hermesDetected) {
     return [
       "Install Hermes from https://github.com/NousResearch/hermes-agent.",
-      `Then run: npx -y delx-wellness-hermes doctor --profile ${options.profileName} --run-hermes`,
-      `Preview the daily operator prompt: npx -y delx-wellness-hermes operator --profile ${options.profileName}`,
-      `Start Hermes with: hermes -p ${options.profileName}`
+      `Then run: npx -y delx-wellness-hermes doctor --profile ${shellWord(options.profileName)} --run-hermes`,
+      `Preview the daily operator prompt: npx -y delx-wellness-hermes operator --profile ${shellWord(options.profileName)}`,
+      `Start Hermes with: hermes -p ${shellWord(options.profileName)}`
     ];
   }
 
@@ -219,17 +220,17 @@ function nextStepsFor(options: {
   // Promote it to the top with a marker instead of leaving it as a soft bullet.
   if (!options.modelConfigured) {
     steps.push(
-      `>> No model configured — run this before chatting: hermes -p ${options.profileName} model`
+      `>> No model configured — run this before chatting: hermes -p ${shellWord(options.profileName)} model`
     );
   } else {
     steps.push(
-      `Configure a model/provider if this profile does not have one yet: hermes -p ${options.profileName} model`
+      `Configure a model/provider if this profile does not have one yet: hermes -p ${shellWord(options.profileName)} model`
     );
   }
 
   steps.push(
-    `Run the daily operator: hermes -p ${options.profileName} -z "$(npx -y delx-wellness-hermes operator --prompt-only)"`,
-    `Start the wellness agent: hermes -p ${options.profileName}`,
+    `Run the daily operator: hermes -p ${shellWord(options.profileName)} -z "$(npx -y delx-wellness-hermes operator --prompt-only)"`,
+    `Start the wellness agent: hermes -p ${shellWord(options.profileName)}`,
     "Connect provider credentials only through each connector's setup flow; never paste OAuth tokens into chat."
   );
 
@@ -237,9 +238,22 @@ function nextStepsFor(options: {
     steps.splice(
       1,
       0,
-      `Optional full chat check: npx -y delx-wellness-hermes doctor --profile ${options.profileName} --run-hermes --test-chat`
+      `Optional full chat check: npx -y delx-wellness-hermes doctor --profile ${shellWord(options.profileName)} --run-hermes --test-chat`
     );
   }
 
   return steps;
+}
+
+function confirmationStep(profileName: string, options: SetupOptions): string {
+  if (options.mode === "hosted" || options.hermesHome !== undefined || options.packageRoot !== undefined ||
+      options.hermesBinary !== undefined || profileName.startsWith("-") || options.connectorIds?.length === 0) {
+    return "Review the generated settings and repeat the same setup with the same options, without dry-run.";
+  }
+  const args = ["npx -y delx-wellness-hermes setup --profile", shellWord(profileName)];
+  if (options.connectorMode) args.push("--connector-mode", options.connectorMode);
+  if (options.connectorIds) args.push("--connectors", shellWord(options.connectorIds.join(",")));
+  if (options.skipSmoke) args.push("--skip-smoke");
+  if (options.testChat) args.push("--test-chat");
+  return "Review the generated settings, then run " + args.join(" ");
 }

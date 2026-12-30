@@ -1,3 +1,4 @@
+import { shellWord } from "./paths.js";
 import { saveProfileFile } from "./profile-path-safety.js";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -72,9 +73,4 @@ export function formatDailyOperatorPrompt(): string {
 
 export function formatDailyOperatorHermesCommand(profileName = DEFAULT_PROFILE_NAME): string {
   return `hermes -p ${shellWord(profileName)} -z "$(npx -y delx-wellness-hermes operator --prompt-only)"`;
-}
-
-function shellWord(value: string): string {
-  if (/^[A-Za-z0-9._-]+$/.test(value)) return value;
-  return `'${value.replace(/'/g, "'\\''")}'`;
 }

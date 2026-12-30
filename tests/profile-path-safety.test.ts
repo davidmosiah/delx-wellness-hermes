@@ -157,3 +157,20 @@ test("an explicit destination cannot overwrite default skills or another profile
   await assert.rejects(assertSafeProfileMutation("safe", path.join(profiles, "other"), true, user));
   await assertSafeProfileMutation("safe", path.join(profiles, "safe", "skills"), true, user);
 });
+
+test("a stale merge or a concurrent writer cannot overwrite a newer file", async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "private-profile-"));
+  const file = path.join(tmp, "settings");
+  await fs.writeFile(file, "initial");
+  const initial = await fs.readFile(file);
+  await fs.writeFile(file, "changed");
+  await assert.rejects(saveProfileFile(file, "stale", 0o600, false, initial), /changed/);
+  assert.equal(await fs.readFile(file, "utf8"), "changed");
+  const current = await fs.readFile(file);
+  const attempts = await Promise.allSettled(["one", "two"].map(value => saveProfileFile(file, value, 0o600, false, current)));
+  assert.equal(attempts.filter(x => x.status === "fulfilled").length, 1);
+  assert.match(await fs.readFile(file, "utf8"), /^(one|two)$/);
+  const backup = (await fs.readdir(tmp)).find(item => item.startsWith("settings.bak."));
+  assert.ok(backup);
+  assert.equal(await fs.readFile(path.join(tmp, backup), "utf8"), "changed");
+});

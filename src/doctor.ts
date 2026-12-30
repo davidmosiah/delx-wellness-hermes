@@ -1,3 +1,4 @@
+import { shellWord } from "./paths.js";
 import fs from "node:fs/promises";
 import { execFile } from "node:child_process";
 import path from "node:path";
@@ -164,7 +165,7 @@ export function formatDoctorReport(report: DoctorReport): string {
   } else {
     lines.push("");
     lines.push("Everything looks good. Start the agent with:");
-    lines.push(`  hermes -p ${report.profileName}`);
+    lines.push(`  hermes -p ${shellWord(report.profileName)}`);
   }
 
   return lines.join("\n");
@@ -177,17 +178,17 @@ function fixActionFor(check: DoctorCheck, report: DoctorReport): string {
     case "onboarding":
     case "wellness_profile":
     case "config":
-      return `Profile files are missing or incomplete — run: npx -y delx-wellness-hermes setup --profile ${report.profileName}`;
+      return `Profile files are missing or incomplete — run: npx -y delx-wellness-hermes setup --profile ${shellWord(report.profileName)}`;
     case "skills_external_dir":
-      return `Skills directory is not registered — re-run setup: npx -y delx-wellness-hermes setup --profile ${report.profileName}`;
+      return `Skills directory is not registered — re-run setup: npx -y delx-wellness-hermes setup --profile ${shellWord(report.profileName)}`;
     case "mcp_connectors":
-      return `Default MCP connectors are missing (${report.missingDefaultConnectors.join(", ") || "see above"}) — re-run setup with connectors: npx -y delx-wellness-hermes setup --profile ${report.profileName}`;
+      return `Default MCP connectors are missing (${report.missingDefaultConnectors.join(", ") || "see above"}) — re-run setup with connectors: npx -y delx-wellness-hermes setup --profile ${shellWord(report.profileName)}`;
     case "hermes_version":
       return "Hermes binary did not respond to --version — install Hermes from https://github.com/NousResearch/hermes-agent (or pass --hermes <path>).";
     case "hermes_mcp_list":
-      return `Hermes could not list MCP servers — check the install, then re-run: npx -y delx-wellness-hermes doctor --profile ${report.profileName} --run-hermes`;
+      return `Hermes could not list MCP servers — check the install, then re-run: npx -y delx-wellness-hermes doctor --profile ${shellWord(report.profileName)} --run-hermes`;
     case "hermes_chat_runtime":
-      return `No model/provider is configured for this profile — run: hermes -p ${report.profileName} model`;
+      return `No model/provider is configured for this profile — run: hermes -p ${shellWord(report.profileName)} model`;
     default:
       if (check.id.startsWith("hermes_mcp_test_")) {
         const connector = check.id.replace("hermes_mcp_test_", "");

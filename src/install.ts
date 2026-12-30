@@ -1,4 +1,4 @@
-import { saveProfileFile, installBundledSkills } from "./profile-path-safety.js";
+import { saveProfileFile, installBundledSkills, readProfileSnapshot, withInstallLock } from "./profile-path-safety.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import {
@@ -62,7 +62,8 @@ export async function installDelxWellnessHermesProfile(options: InstallOptions =
   });
 
   // A preview must not include arbitrary local profile data or credentials.
-  const existing = options.write ? await readExistingConfig(configPath) : {};
+  const snapshot = options.write ? await readProfileSnapshot(configPath) : null;
+  const existing = snapshot ? parseHermesConfig(snapshot.toString("utf8")) : {};
   const merged = mergeHermesConfig(existing, generated);
   const renderedConfig = options.write ? stringifyHermesConfig(merged) : renderDryRunConfig(generated);
 
@@ -86,56 +87,38 @@ export async function installDelxWellnessHermesProfile(options: InstallOptions =
   }
 
   await fs.mkdir(hermesHome, { recursive: true, mode: 0o700 });
-  await saveProfileFile(configPath, renderedConfig);
+  return withInstallLock(hermesHome, async () => {
+    // Only change permissions on the named profile, never an arbitrary
+    // caller-selected parent. File permissions are enforced in both cases.
+    if (options.hermesHome === undefined || path.basename(hermesHome) === profileName) {
+      await fs.chmod(hermesHome, 0o700);
+    }
+    await saveProfileFile(configPath, renderedConfig, 0o600, false, snapshot);
 
-  const changedFiles = [configPath];
-  if (!(await exists(wellnessProfilePath))) {
+    const changedFiles = [configPath];
+    const newProfile = (await readProfileSnapshot(wellnessProfilePath)) === null;
     await saveProfileFile(wellnessProfilePath, stringifyWellnessProfile(), 0o600, true);
-    changedFiles.push(wellnessProfilePath);
-  }
+    if (newProfile) changedFiles.push(wellnessProfilePath);
 
-  await assertSafeProfileMutation(profileName, hermesHome, options.hermesHome !== undefined);
-  await assertSafeProfileMutation(profileName, skillsDir, true);
-  await assertNotSymlink(path.join(hermesHome, "skills"));
-  await installBundledSkills(packageSkillsDir, skillsDir);
-  changedFiles.push(skillsDir);
+    await assertSafeProfileMutation(profileName, hermesHome, options.hermesHome !== undefined);
+    await assertSafeProfileMutation(profileName, skillsDir, true);
+    await assertNotSymlink(path.join(hermesHome, "skills"));
+    await installBundledSkills(packageSkillsDir, skillsDir);
+    changedFiles.push(skillsDir);
 
-  for (const templateName of ["SOUL.md", "AGENTS.md", "ONBOARDING.md", "DAILY_OPERATOR.md"] as const) {
-    const destination = path.join(hermesHome, templateName);
-    await saveProfileFile(destination, await fs.readFile(resolvePackageTemplatePath(templateName, options.packageRoot)));
-    changedFiles.push(destination);
-  }
+    for (const templateName of ["SOUL.md", "AGENTS.md", "ONBOARDING.md", "DAILY_OPERATOR.md"] as const) {
+      const destination = path.join(hermesHome, templateName);
+      await saveProfileFile(destination, await fs.readFile(resolvePackageTemplatePath(templateName, options.packageRoot)));
+      changedFiles.push(destination);
+    }
 
-  return {
-    profileName,
-    hermesHome,
-    configPath,
-    dryRun: false,
-    changedFiles,
-    renderedConfig: renderDryRunConfig(generated)
-  };
+    return {
+      profileName,
+      hermesHome,
+      configPath,
+      dryRun: false,
+      changedFiles,
+      renderedConfig: renderDryRunConfig(generated)
+    };
+  });
 }
-
-async function readExistingConfig(configPath: string): Promise<Record<string, unknown>> {
-  try {
-    return parseHermesConfig(await fs.readFile(configPath, "utf8"));
-  } catch (error) {
-    if (isNotFound(error)) return {};
-    throw error;
-  }
-}
-
-async function exists(filePath: string): Promise<boolean> {
-  try {
-    await fs.access(filePath);
-    return true;
-  } catch (error) {
-    if (isNotFound(error)) return false;
-    throw error;
-  }
-}
-
-function isNotFound(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
-}
-

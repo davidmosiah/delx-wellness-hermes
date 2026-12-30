@@ -421,3 +421,5 @@ The installer updates the bundled skill files individually and leaves unrelated 
 With `uninstall --write`, the CLI moves a matching profile to a private sibling archive and prints the recovery path. The archive contains personal settings. Keep it private.
 
 The preview shows the generated settings only. Personal fields in an existing configuration stay local. Use `--dry-run` to preview a change without writing files.
+
+Reinstalling with `--connector-mode lite` removes bundled launch entries outside the selection. Other servers and custom environment settings on retained connectors stay in place. The previous configuration is backed up locally. If setup reports a lock, check for another active installation before retrying.

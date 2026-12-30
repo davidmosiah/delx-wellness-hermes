@@ -1,3 +1,4 @@
+import { shellWord } from "./paths.js";
 import { parse, stringify } from "yaml";
 import {
   CONNECTOR_PRESETS,
@@ -121,10 +122,7 @@ export function mergeHermesConfig(existing: PlainConfig, generated: PlainConfig)
   return {
     ...existing,
     skills: mergeSkillsConfig(asPlainObject(existing.skills), asPlainObject(generated.skills)),
-    mcp_servers: {
-      ...asPlainObject(existing.mcp_servers),
-      ...asPlainObject(generated.mcp_servers)
-    },
+    mcp_servers: mergeServers(asPlainObject(existing.mcp_servers), asPlainObject(generated.mcp_servers)),
     delx_wellness: generated.delx_wellness
   };
 }
@@ -183,7 +181,39 @@ function unique(values: string[]): string[] {
   return Array.from(new Set(values));
 }
 
-function shellWord(value: string): string {
-  if (/^[A-Za-z0-9._-]+$/.test(value)) return value;
-  return `'${value.replace(/'/g, "'\\''")}'`;
+
+/** A smaller selection removes only entries with this installer's launch
+ * signature. Keep unrelated servers and any custom fields on selected ones. */
+function mergeServers(current: PlainConfig, selected: PlainConfig): PlainConfig {
+  const result = { ...current };
+  for (const { id, packageName } of CONNECTOR_PRESETS) {
+    if (!packageName) continue;
+    const entry = asPlainObject(current[id]);
+    const args = entry.args;
+    const ours = entry.command === "npx" && Array.isArray(args) && args.length === 2 &&
+      args[0] === "-y" && typeof args[1] === "string" &&
+      (args[1] === packageName || args[1].startsWith(packageName + "@"));
+    if (ours && !Object.hasOwn(selected, id)) delete result[id];
+  }
+  const hub = asPlainObject(current.delx_wellness_hub);
+  const hubHeaders = asPlainObject(hub.headers);
+  if (!Object.hasOwn(selected, "delx_wellness_hub") && hubHeaders.Authorization === "Bearer ${WELLNESS_MCP_API_KEY}") {
+    delete result.delx_wellness_hub;
+  }
+  for (const [id, value] of Object.entries(selected)) {
+    const old = asPlainObject(current[id]);
+    const next = asPlainObject(value);
+    if (id === "delx_wellness_hub") {
+      // Do not forward existing headers or credentials to a new host.
+      result[id] = old.url === next.url
+        ? { ...old, ...next, headers: { ...asPlainObject(old.headers), ...asPlainObject(next.headers) } }
+        : next;
+    } else {
+      if (old.url || (old.command && old.command !== next.command)) {
+        throw new Error("An existing connector uses a different transport. Rename it before applying this selection.");
+      }
+      result[id] = { ...old, ...next };
+    }
+  }
+  return result;
 }

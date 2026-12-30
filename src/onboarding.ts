@@ -71,9 +71,7 @@ export async function createOnboardingFile(options: {
     await assertNotSymlink(wellnessProfilePath);
     await fs.mkdir(hermesHome, { recursive: true, mode: 0o700 });
     await saveProfileFile(onboardingPath, await fs.readFile(resolvePackageTemplatePath("ONBOARDING.md", options.packageRoot)));
-    if (!(await exists(wellnessProfilePath))) {
-      await saveProfileFile(wellnessProfilePath, stringifyWellnessProfile(), 0o600, true);
-    }
+    await saveProfileFile(wellnessProfilePath, stringifyWellnessProfile(), 0o600, true);
   }
 
   return {
@@ -106,14 +104,4 @@ function localizeQuestionSet(questions: OnboardingQuestion[], language: Wellness
     ...question,
     prompt: PT_BR_PROMPTS[question.id] ?? question.prompt
   }));
-}
-
-async function exists(filePath: string): Promise<boolean> {
-  try {
-    await fs.access(filePath);
-    return true;
-  } catch (error) {
-    if (typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT") return false;
-    throw error;
-  }
 }
