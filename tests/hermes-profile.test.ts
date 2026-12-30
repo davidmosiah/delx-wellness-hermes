@@ -41,8 +41,9 @@ test("Hermes profile config includes Delx Wellness skills, onboarding, and defau
   assert.ok(servers.whoop);
   assert.ok(servers.garmin);
   assert.ok(servers.oura);
-  assert.ok(servers.strava);
-  assert.ok(servers.fitbit);
+  assert.equal(servers.strava, undefined);
+  assert.equal(servers.fitbit, undefined);
+  assert.equal(Object.keys(servers).length, 9);
   assert.ok(servers.google_health);
   assert.ok(servers.withings);
   assert.ok(servers.apple_health);
@@ -753,4 +754,35 @@ test("confirmation commands preserve multi-word profiles and selections", async 
   assert.match(result.nextSteps.join(" "), /--profile 'Meu perfil' --connector-mode lite/);
   const custom = await setupDelxWellnessHermes({ profileName: "Meu perfil", connectorIds: ["whoop"], dryRun: true });
   assert.match(custom.nextSteps.join(" "), /--connectors whoop/);
+});
+
+test("archived packages require manual migration before any profile write", async (t) => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), "profile-archive-"));
+  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  const configPath = path.join(home, "config.yaml");
+  const options = { hermesHome: home, packageRoot, write: true };
+  for (const spec of ["fitbit-mcp-unofficial", "strava-mcp-unofficial@0.7.0"]) {
+    const executable = spec.startsWith("fitbit") ? "npx" : "npx.cmd";
+    const servers = { oldDevice: { command: executable, args: ["-y", spec], env: { NOTE: "example-only" } } };
+    const original = JSON.stringify({ mcp_servers: servers });
+    await fs.writeFile(configPath, original, { mode: 0o600 });
+    await assert.rejects(installDelxWellnessHermesProfile(options), (error: Error) => {
+      assert.match(error.message, /Archived Fitbit or Strava/);
+      assert.doesNotMatch(error.message, /example-only/);
+      return true;
+    });
+    assert.equal(await fs.readFile(configPath, "utf8"), original);
+    assert.deepEqual(await fs.readdir(home), [path.basename(configPath)]);
+  }
+});
+
+test("a custom server with a historical name remains user-managed", () => {
+  const servers = {
+    fitbit: { command: "personal-export", args: ["--local"] },
+    strava: { command: "npx", args: ["-y", "my-wrapper", "strava-mcp-unofficial"] }
+  };
+  const generated = buildHermesProfileConfig({ skillsDir: "/example/skills", connectorIds: ["nourish"] });
+  const merged = mergeHermesConfig({ mcp_servers: servers }, generated);
+  assert.deepEqual((merged.mcp_servers as Record<string, unknown>).fitbit, servers.fitbit);
+  assert.deepEqual((merged.mcp_servers as Record<string, unknown>).strava, servers.strava);
 });

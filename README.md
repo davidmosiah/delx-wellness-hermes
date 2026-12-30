@@ -6,7 +6,7 @@
 
 <h3 align="center">
   Turn <a href="https://github.com/NousResearch/hermes-agent">Hermes</a> into your personal wellness agent in <strong>one command</strong>.<br>
-  WHOOP · Oura · Garmin · Strava · Fitbit · Google Health · Withings · Apple Health · Samsung Health · Polar · Nutrition &mdash; all local, all read-only.
+  WHOOP · Oura · Garmin · Google Health · Withings · Apple Health · Samsung Health · Polar · Nutrition &mdash; local connector presets.
 </h3>
 
 <p align="center">
@@ -24,7 +24,7 @@
 </p>
 
 <p align="center">
-  <strong>What is this?</strong> A one-command installer and daily wellness operator that wires <strong>15 wellness MCP connectors</strong> + a recovery-aware <code>SOUL.md</code> + onboarding + skills into a dedicated Hermes profile. No fork, no hosted vault, no token leaves your machine.
+  <strong>What is this?</strong> A one-command installer and daily wellness operator that offers <strong>13 public wellness presets</strong> + a recovery-aware <code>SOUL.md</code> + onboarding + skills into a dedicated Hermes profile. No fork, no hosted vault, no token leaves your machine.
 </p>
 
 <p align="center">
@@ -37,16 +37,26 @@
 
 ---
 
+## Existing profiles
+
+**Back up the profile and review the existing MCP entries before reinstalling.** Earlier npm versions can include archived Fitbit and Strava packages by default. For a new profile, pass `--connectors` explicitly and add `--dry-run` to preview the selection. Keep previews private.
+
+This revision stops before writing when it finds an old `npx` launch entry for either archived package. Remove only the obsolete entries you recognize before retrying. Existing authorizations are separate.
+
+- For Fitbit devices, review the [Google Health migration guide](https://wellness.delx.ai/guides/fitbit-mcp-for-ai-agents) and configure `google_health` separately.
+- For Strava, follow the [official setup and migration guide](https://wellness.delx.ai/guides/strava-mcp-for-ai-agents).
+- Before using Withings API data with an AI model, review the [provider terms](https://static.withings.com/content/api/terms-of-use/index.html) and the [official connector](https://static.withings.com/content/v2/app/mcp/en/index.html).
+
 ## ⚡ Quick Start
 
-If Hermes is already installed:
+For a new profile with Hermes already installed, start with a single preset.
 
 ```bash
-npx -y delx-wellness-hermes setup
+npx -y delx-wellness-hermes setup --connectors nourish
 hermes -p delx-wellness -z "$(npx -y delx-wellness-hermes operator --prompt-only)"
 ```
 
-That's it. The installer creates `~/.hermes/profiles/delx-wellness`, installs the wellness skills, wires the 11 default connectors (the other 4 opt-in providers are one flag away — see [Demo](#-demo)), runs a smoke test against Nourish (no OAuth required), and prints the next commands for model setup and per-provider auth.
+This example creates the local profile with Nourish, installs wellness skills and prints the next setup steps. Use `--connectors nourish,oura` to add Oura when setting up a new profile.
 
 If this profile does not have a model configured yet:
 
@@ -59,7 +69,7 @@ If you are new to Hermes, install Hermes first:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scripts/install.sh | bash -s -- --skip-setup
-npx -y delx-wellness-hermes setup
+npx -y delx-wellness-hermes setup --connectors nourish
 hermes -p delx-wellness -z "$(npx -y delx-wellness-hermes operator --prompt-only)"
 ```
 
@@ -67,80 +77,24 @@ hermes -p delx-wellness -z "$(npx -y delx-wellness-hermes operator --prompt-only
 
 ## 🎬 Demo
 
-`setup` wires the 11 default connectors out of the box. The 4 opt-in providers
-(Eight Sleep, Wellness Air, Cycle Coach, CGM) are off by default — pass `--connectors`
-to wire all 15 catalogued presets in one command. Real captured output (paths shortened to `~`):
+Start with a preview on a new profile. Add only the devices you need.
 
-```console
-$ npx -y delx-wellness-hermes setup \
-    --connectors whoop,garmin,oura,strava,fitbit,google_health,withings,apple_health,samsung_health,polar,eight_sleep,nourish,wellness_air,wellness_cycle_coach,wellness_cgm
-
-Delx Wellness for Hermes setup
-
-Profile: delx-wellness
-Path: ~/.hermes/profiles/delx-wellness
-
-Installed:
-- ~/.hermes/profiles/delx-wellness/config.yaml
-- ~/.hermes/profiles/delx-wellness/wellness-profile.json
-- ~/.hermes/profiles/delx-wellness/skills/delx-wellness
-- ~/.hermes/profiles/delx-wellness/SOUL.md
-- ~/.hermes/profiles/delx-wellness/AGENTS.md
-- ~/.hermes/profiles/delx-wellness/ONBOARDING.md
-
-Checks:
-- ok profile_home: Hermes profile home exists at ~/.hermes/profiles/delx-wellness
-- ok soul: SOUL.md is installed
-- ok onboarding: ONBOARDING.md is installed
-- ok wellness_profile: wellness-profile.json is installed
-- ok config: config.yaml is readable
-- ok skills_external_dir: Delx Wellness skills directory is registered
-- ok mcp_connectors: Configured custom MCP connectors: whoop, garmin, oura, strava, fitbit, google_health, withings, apple_health, samsung_health, polar, eight_sleep, nourish, wellness_air, wellness_cycle_coach, wellness_cgm
-
-Onboarding:
-- 4 required questions
-- 11 total context prompts
-
-Next steps:
-- Install Hermes from https://github.com/NousResearch/hermes-agent.
-- Then run: npx -y delx-wellness-hermes doctor --profile delx-wellness --run-hermes
-- Start Hermes with: hermes -p delx-wellness
+```bash
+npx -y delx-wellness-hermes setup --dry-run --connectors nourish,oura
 ```
 
-> With Hermes already installed, `setup` also runs the profile/connector checks and prints the model + chat verification commands instead.
-
-That run writes **15 MCP server entries** into `~/.hermes/profiles/delx-wellness/config.yaml`,
-each as a local `npx -y <connector-package>` command — nothing hosted, no token in the config:
-
-```yaml
-mcp_servers:
-  whoop:
-    command: npx
-    args: [-y, whoop-mcp-unofficial]
-  garmin:
-    command: npx
-    args: [-y, garmin-mcp-unofficial]
-  # … oura, strava, fitbit, google_health, withings, apple_health,
-  #    samsung_health, polar, eight_sleep, wellness_air,
-  #    wellness_cycle_coach, wellness_cgm …
-  nourish:
-    command: npx
-    args: [-y, wellness-nourish]
-```
-
-Preview any selection without writing via `--dry-run`. Prefer a minimal install? `--connector-mode lite` wires just Garmin + Nourish.
-
-Sanitized **expected dry-run shape** (pins + connector catalog, no secrets): [`docs/setup-transcript.md`](docs/setup-transcript.md).
+This selection requests two local MCP entries. Nourish works without device OAuth.
+For Oura, complete the account setup separately. Check [the preview guide](docs/setup-transcript.md) for verification steps.
 
 ---
 
 ## 🎯 Why use it
 
-- **🚀 One profile, not ten configs.** Stop wiring connectors by hand &mdash; one command sets up the whole stack in a Hermes profile.
+- **Choose your presets.** Configure multiple services in one Hermes profile with a comma-separated list.
 - **🧭 Daily operator included.** Run one command for a recovery, nutrition and missing-setup plan that starts with available local data.
 - **💬 Built for daily use.** Real on Hermes terminal, Telegram and other MCP clients &mdash; not a one-off demo.
 - **🥗 Works immediately.** Nourish (local nutrition) is wired without OAuth, so you can chat about food the moment setup finishes.
-- **15 connector presets ready.** WHOOP, Garmin, Oura, Strava, Fitbit, Google Health, Withings, Apple Health, Samsung Health, Polar, Eight Sleep, Nourish, Air, Cycle Coach and CGM presets included.
+- **13 public presets available.** WHOOP, Garmin, Oura, Google Health, Withings, Apple Health, Samsung Health, Polar, Eight Sleep, Nourish, Air, Cycle Coach and CGM presets included.
 - **🧠 Onboarding-aware.** The agent gets your goals, schedule, equipment, dietary restrictions and conservative-decision rules **before** it gives advice.
 - **🔒 Local-first credentials.** Each provider's tokens live inside its own connector's local setup &mdash; nothing routed through a hosted vault.
 
@@ -166,8 +120,6 @@ flowchart LR
       W[whoop-mcp]
       O[oura-mcp]
       G[garmin-mcp]
-      S[strava-mcp]
-      F[fitbit-mcp]
       GH[google-health-mcp]
       Wi[withings-mcp]
       AH[apple-health-mcp]
@@ -186,7 +138,7 @@ flowchart LR
     style H fill:#0F172A,stroke:#7C3AED,color:#fff
 ```
 
-<p align="center"><em>One profile · 15 presets, 11 wired by default · zero hosted vault. <strong>Nourish works immediately</strong>; OAuth providers are one <code>auth</code> command away, and export connectors need a local file path.</em></p>
+<p align="center"><em>One profile · 13 public presets, nine enabled by default · zero hosted vault. <strong>Nourish works immediately</strong>; OAuth providers are one <code>auth</code> command away, and export connectors need a local file path.</em></p>
 
 ---
 
@@ -198,7 +150,7 @@ flowchart LR
 - installs `SOUL.md`, `AGENTS.md` and `ONBOARDING.md`
 - installs `DAILY_OPERATOR.md` with the copyable daily operator prompt
 - installs Delx Wellness skills for **onboarding · daily brief · daily operator · training · sleep · nutrition · setup**
-- writes local MCP presets for WHOOP, Garmin, Oura, Strava, Fitbit, Google Health, Withings, Apple Health, Samsung Health, Polar and Nourish
+- can write local MCP presets for WHOOP, Garmin, Oura, Google Health, Withings, Apple Health, Samsung Health, Polar and Nourish
 - runs Hermes profile checks when `hermes` is available
 - smoke-tests `nourish` through Hermes (it does not require OAuth)
 - prints the next commands for model setup, chat verification and connector auth
@@ -206,7 +158,7 @@ flowchart LR
 Preview before writing:
 
 ```bash
-npx -y delx-wellness-hermes setup --dry-run
+npx -y delx-wellness-hermes setup --connectors nourish --dry-run
 ```
 
 Preview the operator prompt:
@@ -245,7 +197,7 @@ python3 ~/.hermes/scripts/recado_context.py
 Skip the Nourish smoke test:
 
 ```bash
-npx -y delx-wellness-hermes setup --skip-smoke
+npx -y delx-wellness-hermes setup --connectors nourish --skip-smoke
 ```
 
 ---
@@ -255,8 +207,8 @@ npx -y delx-wellness-hermes setup --skip-smoke
 Use the manual commands when you want to inspect each step:
 
 ```bash
-npx -y delx-wellness-hermes install    --profile delx-wellness --dry-run
-npx -y delx-wellness-hermes install    --profile delx-wellness --write
+npx -y delx-wellness-hermes install --connectors nourish --profile delx-wellness --dry-run
+npx -y delx-wellness-hermes install --connectors nourish --profile delx-wellness --write
 npx -y delx-wellness-hermes onboarding --profile delx-wellness --write
 npx -y delx-wellness-hermes doctor     --profile delx-wellness --run-hermes
 ```
@@ -305,25 +257,23 @@ The user **never** needs to paste tokens or secrets into chat.
 
 ## 🔌 Connector presets
 
-Default local MCP presets installed by `setup`:
+The standard setup in this revision enables nine presets. Eight Sleep, Wellness Air, Cycle Coach and CGM are opt-in. The quick start selects Nourish only.
 
-| Provider | Package | OAuth needed at setup |
+| Provider | Package | Access |
 |---|---|:---:|
-| **WHOOP** | [`whoop-mcp-unofficial`](https://www.npmjs.com/package/whoop-mcp-unofficial) | ✅ |
-| **Garmin** | [`garmin-mcp-unofficial`](https://www.npmjs.com/package/garmin-mcp-unofficial) | ✅ |
-| **Oura** | [`oura-mcp-unofficial`](https://www.npmjs.com/package/oura-mcp-unofficial) | ✅ |
-| **Strava** | [`strava-mcp-unofficial`](https://www.npmjs.com/package/strava-mcp-unofficial) | ✅ |
-| **Fitbit** | [`fitbit-mcp-unofficial`](https://www.npmjs.com/package/fitbit-mcp-unofficial) | ✅ |
-| **Google Health** | [`google-health-mcp-unofficial`](https://www.npmjs.com/package/google-health-mcp-unofficial) | ✅ |
-| **Withings** | [`withings-mcp-unofficial`](https://www.npmjs.com/package/withings-mcp-unofficial) | ✅ |
+| **WHOOP** | [`whoop-mcp-unofficial`](https://www.npmjs.com/package/whoop-mcp-unofficial) | Provider credentials |
+| **Garmin** | [`garmin-mcp-unofficial`](https://www.npmjs.com/package/garmin-mcp-unofficial) | Garmin account |
+| **Oura** | [`oura-mcp-unofficial`](https://www.npmjs.com/package/oura-mcp-unofficial) | Provider credentials |
+| **Google Health** | [`google-health-mcp-unofficial`](https://www.npmjs.com/package/google-health-mcp-unofficial) | Provider credentials |
+| **Withings** | [`withings-mcp-unofficial`](https://www.npmjs.com/package/withings-mcp-unofficial) | Provider credentials |
 | **Apple Health** | [`apple-health-mcp-unofficial`](https://www.npmjs.com/package/apple-health-mcp-unofficial) | ⛔ (uses local export.zip) |
 | **Samsung Health** | [`samsung-health-mcp-unofficial`](https://www.npmjs.com/package/samsung-health-mcp-unofficial) | ⛔ (uses local CSV/ZIP export) |
-| **Polar** | [`polar-mcp-unofficial`](https://www.npmjs.com/package/polar-mcp-unofficial) | ✅ |
-| **Eight Sleep** | [`eight-sleep-mcp-unofficial`](https://www.npmjs.com/package/eight-sleep-mcp-unofficial) | ✅ |
+| **Polar** | [`polar-mcp-unofficial`](https://www.npmjs.com/package/polar-mcp-unofficial) | Provider credentials |
+| **Eight Sleep** | [`eight-sleep-mcp-unofficial`](https://www.npmjs.com/package/eight-sleep-mcp-unofficial) | Provider credentials |
 | **Nourish** 🟢 | [`wellness-nourish`](https://www.npmjs.com/package/wellness-nourish) | ⛔ (works immediately) |
-| **Wellness Air** | [`wellness-air`](https://www.npmjs.com/package/wellness-air) | ✅ |
+| **Wellness Air** | [`wellness-air`](https://www.npmjs.com/package/wellness-air) | Provider credentials |
 | **Cycle Coach** | [`wellness-cycle-coach`](https://www.npmjs.com/package/wellness-cycle-coach) | ⛔ (profile-only context) |
-| **CGM** | [`wellness-cgm-mcp`](https://www.npmjs.com/package/wellness-cgm-mcp) | ✅ |
+| **CGM** | [`wellness-cgm-mcp`](https://www.npmjs.com/package/wellness-cgm-mcp) | Provider credentials |
 
 Exercise Catalog is kept disabled by default because private catalog access may depend on non-public data.
 
@@ -383,7 +333,7 @@ npm pack --dry-run
 
 ## 🔗 See also
 
-- 🏠 **Connector registry** &mdash; [`delx-wellness`](https://github.com/davidmosiah/delx-wellness): the public map of all 15 wellness MCP connectors.
+- 🏠 **Connector registry** &mdash; [`delx-wellness`](https://github.com/davidmosiah/delx-wellness): the public map of 12 active connectors and Nourish.
 - 🧰 **Run it in your agent** &mdash; [install matrix and client configs](https://github.com/davidmosiah/delx-wellness#run-it-in-your-agent): runnable prompts, MCP configs and profile templates for this stack.
 - 🌐 **Site** &mdash; [wellness.delx.ai/hermes](https://wellness.delx.ai/hermes): live demo, FAQ, and copy-paste configs.
 - **OpenClaw sibling pack** &mdash; [`delx-wellness-openclaw`](https://github.com/davidmosiah/delx-wellness-openclaw): same wellness stack, OpenClaw-native `openclaw.json`, workspace and skills setup.
@@ -411,7 +361,7 @@ Follow on X: [@delx369](https://x.com/delx369)
 
 MIT &mdash; see [LICENSE](LICENSE). Community: [Code of Conduct](CODE_OF_CONDUCT.md).
 
-<sub>Hermes is a project of NousResearch. WHOOP, Oura, Garmin, Strava, Fitbit, Google Health, Withings, Apple Health, Samsung Health and Polar are trademarks of their respective owners. This profile pack is not affiliated with, endorsed by, or supported by any of them.</sub>
+<sub>Hermes is a project of NousResearch. WHOOP, Oura, Garmin, Google Health, Withings, Apple Health, Samsung Health and Polar are trademarks of their respective owners. This profile pack is not affiliated with, endorsed by, or supported by any of them.</sub>
 
 
 ### Local file safety on the development branch

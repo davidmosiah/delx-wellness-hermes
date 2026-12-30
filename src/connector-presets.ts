@@ -2,8 +2,6 @@ export type ConnectorId =
   | "whoop"
   | "garmin"
   | "oura"
-  | "strava"
-  | "fitbit"
   | "google_health"
   | "withings"
   | "apple_health"
@@ -69,28 +67,6 @@ export const CONNECTOR_PRESETS = [
     category: "physiology",
     privacy: "oauth-local-token",
     notes: "Readiness, sleep, activity, HRV, and recovery context."
-  },
-  {
-    id: "strava",
-    displayName: "Strava",
-    packageName: "strava-mcp-unofficial",
-    packageVersion: "0.7.0",
-    binaryName: "strava-mcp-unofficial",
-    enabledByDefault: true,
-    category: "activity",
-    privacy: "oauth-local-token",
-    notes: "Training history, workouts, load proxies, activities, and effort context."
-  },
-  {
-    id: "fitbit",
-    displayName: "Fitbit",
-    packageName: "fitbit-mcp-unofficial",
-    packageVersion: "0.7.0",
-    binaryName: "fitbit-mcp-unofficial",
-    enabledByDefault: true,
-    category: "physiology",
-    privacy: "oauth-local-token",
-    notes: "Activity, sleep, heart rate, steps, and calorie context."
   },
   {
     id: "google_health",

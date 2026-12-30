@@ -217,11 +217,16 @@ function connectorModeOption(value: string | boolean | undefined): "full" | "lit
 }
 
 function connectorIdsOption(value: string | boolean | undefined): ConnectorId[] | undefined {
-  if (typeof value !== "string") return undefined;
-  const ids = value.split(",").map((item) => item.trim()).filter(Boolean);
+  if (value === undefined) return undefined;
+  if (typeof value !== "string") throw new Error("Pass a comma-separated list of presets to --connectors.");
+  const ids = value.split(",").map((item) => item.trim());
+  if (ids.some((id) => !id)) throw new Error("Empty preset in --connectors. Choose one or more active presets.");
+  if (ids.includes("fitbit") || ids.includes("strava")) {
+    throw new Error("The Fitbit and Strava presets are archived. For Fitbit, review google_health. For Strava, see the official connector.");
+  }
   const validIds = new Set<string>(CONNECTOR_PRESETS.map((preset) => preset.id));
   const invalid = ids.filter((id) => !validIds.has(id));
-  if (invalid.length > 0) throw new Error(`Unknown connector id(s): ${invalid.join(", ")}`);
+  if (invalid.length > 0) throw new Error("Unknown connector id(s). Choose an active preset such as nourish or google_health.");
   return ids as ConnectorId[];
 }
 

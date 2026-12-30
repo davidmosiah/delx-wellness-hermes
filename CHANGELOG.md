@@ -1,3 +1,10 @@
+## 0.4.0 - 2026-12-30
+
+- Keep the archived Fitbit and Strava packages out of new profiles. For Fitbit devices, review the Google Health migration path.
+- Stop before saving if a profile still launches an archived package with npx. Back up the profile and review those entries before retrying.
+- Reject empty connector lists and keep the four opt-in presets disabled unless selected.
+- Preserve the profile safety improvements for reinstallation and previews.
+
 ## 0.3.11 - 2026-08-26
 
 ### Changed

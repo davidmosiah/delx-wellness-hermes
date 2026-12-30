@@ -185,6 +185,20 @@ function unique(values: string[]): string[] {
 /** A smaller selection removes only entries with this installer's launch
  * signature. Keep unrelated servers and any custom fields on selected ones. */
 function mergeServers(current: PlainConfig, selected: PlainConfig): PlainConfig {
+  // Archived entries may include local credentials or custom fields. Never
+  // delete them, silently repoint them, or start them during a reinstall.
+  for (const value of Object.values(current)) {
+    const entry = asPlainObject(value);
+    if (typeof entry.command !== "string" || !/(?:^|[\\/])npx(?:\.cmd)?$/i.test(entry.command)) continue;
+    if (!Array.isArray(entry.args)) continue;
+    const [first, second] = entry.args;
+    const spec = first === "-y" || first === "--yes" ? second : first;
+    const archived = typeof spec === "string" && /^(?:strava|fitbit)-mcp-unofficial(?:@|$)/.test(spec);
+    if (archived) {
+      throw new Error("Archived Fitbit or Strava package in this profile. Back up the profile and remove the old launch entries before retrying. No files were changed.");
+    }
+  }
+
   const result = { ...current };
   for (const preset of CONNECTOR_PRESETS) {
     if (!("packageName" in preset) || !preset.packageName) continue;

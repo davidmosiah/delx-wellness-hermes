@@ -12,7 +12,7 @@ metadata:
 
 ## When to Use
 
-Use this when the user asks why a provider is missing, why a tool is unavailable, or how to connect WHOOP, Garmin, Oura, Strava, Fitbit, Google Health, Withings, Apple Health, Samsung Health, Polar, Nourish, or Exercise Catalog.
+Use this when the user asks why a provider is missing, why a tool is unavailable, or how to connect WHOOP, Garmin, Oura, Google Health, Withings, Apple Health, Samsung Health, Polar, Nourish, or Exercise Catalog.
 
 ## Procedure
 
@@ -38,3 +38,5 @@ Use this when the user asks why a provider is missing, why a tool is unavailable
 ## Verification
 
 The answer should identify whether the issue is missing MCP config, missing credentials, stale tokens, or missing provider data.
+
+For a new profile, use an explicit preset list such as `--connectors nourish`. Older releases can include archived Fitbit and Strava packages. Never delete or redirect existing entries without the owner’s approval. Use Google Health for supported Fitbit accounts and follow the official Strava setup guide.

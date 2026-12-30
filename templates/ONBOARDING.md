@@ -34,8 +34,6 @@ Check everything the user has or wants to connect:
 - WHOOP
 - Garmin
 - Oura
-- Strava
-- Fitbit
 - Google Health
 - Withings
 - Apple Health
