@@ -24,10 +24,20 @@ export type BuildHermesProfileConfigOptions = {
   hubUrl?: string | undefined;
 };
 
+function resolveConnectorIds(options: BuildHermesProfileConfigOptions): ConnectorId[] {
+  if (options.connectorIds === undefined) {
+    return options.connectorMode === "lite" ? liteConnectorIds() : defaultConnectorIds();
+  }
+  if (!Array.isArray(options.connectorIds) || options.connectorIds.length === 0) {
+    throw new Error("Choose at least one active connector.");
+  }
+  return options.connectorIds;
+}
+
 export function buildHermesProfileConfig(options: BuildHermesProfileConfigOptions): PlainConfig {
   const profileName = options.profileName ?? DEFAULT_PROFILE_NAME;
   const mode = options.mode ?? "local";
-  const connectorIds = options.connectorIds ?? (options.connectorMode === "lite" ? liteConnectorIds() : defaultConnectorIds());
+  const connectorIds = resolveConnectorIds(options);
   const connectorMode = options.connectorIds ? "custom" : options.connectorMode ?? "full";
   const mcpServers: Record<string, HermesMcpServerConfig> = {};
 
@@ -185,6 +195,8 @@ function unique(values: string[]): string[] {
 /** A smaller selection removes only entries with this installer's launch
  * signature. Keep unrelated servers and any custom fields on selected ones. */
 function mergeServers(current: PlainConfig, selected: PlainConfig): PlainConfig {
+  // An empty generated map must never turn a selection into a bulk removal.
+  if (Object.keys(selected).length === 0) throw new Error("Choose at least one active connector.");
   // Archived entries may include local credentials or custom fields. Never
   // delete them, silently repoint them, or start them during a reinstall.
   for (const value of Object.values(current)) {
