@@ -18,7 +18,8 @@ test("real install/uninstall entrypoints preserve fake protected paths (Linux)",
   assert.equal(child.status, 0, child.stderr);
   const report = JSON.parse(child.stdout.trim());
   assert.equal(report.platform, "linux");
-  assert.equal(report.passed, 61);
-  assert.equal(report.results.length, 61);
+  assert.equal(report.passed, report.results.length);
+  assert.equal(report.results.length, 62);
+  assert.ok(report.results.some((row: { label: string }) => row.label === "unrelated profile stays in place"));
   assert.ok(report.results.every((row: { status: string }) => row.status === "PASS"));
 });
