@@ -186,8 +186,9 @@ function unique(values: string[]): string[] {
  * signature. Keep unrelated servers and any custom fields on selected ones. */
 function mergeServers(current: PlainConfig, selected: PlainConfig): PlainConfig {
   const result = { ...current };
-  for (const { id, packageName } of CONNECTOR_PRESETS) {
-    if (!packageName) continue;
+  for (const preset of CONNECTOR_PRESETS) {
+    if (!("packageName" in preset) || !preset.packageName) continue;
+    const { id, packageName } = preset;
     const entry = asPlainObject(current[id]);
     const args = entry.args;
     const ours = entry.command === "npx" && Array.isArray(args) && args.length === 2 &&
