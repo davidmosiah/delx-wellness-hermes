@@ -1,3 +1,4 @@
+import { saveProfileFile, installBundledSkills } from "./profile-path-safety.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import {
@@ -16,7 +17,7 @@ import {
   resolvePackageTemplatePath
 } from "./paths.js";
 import { stringifyWellnessProfile } from "./wellness-profile.js";
-import { assertProfileName, assertSafeProfileMutation, assertNotSymlink } from "./profile-path-safety.js";
+import { assertProfileName, assertSafeProfileMutation, assertNotSymlink, isDefaultProfileName } from "./profile-path-safety.js";
 
 export type InstallOptions = Omit<BuildHermesProfileConfigOptions, "skillsDir"> & {
   profileName?: string;
@@ -38,7 +39,7 @@ export type InstallResult = {
 export async function installDelxWellnessHermesProfile(options: InstallOptions = {}): Promise<InstallResult> {
   const profileName = options.profileName ?? DEFAULT_PROFILE_NAME;
   assertProfileName(profileName);
-  if (profileName === "default" && options.write) {
+  if (isDefaultProfileName(profileName) && options.write) {
     throw new Error("Refusing to write into the default Hermes profile. Use --profile delx-wellness.");
   }
 
@@ -60,9 +61,10 @@ export async function installDelxWellnessHermesProfile(options: InstallOptions =
     skillsDir
   });
 
-  const existing = await readExistingConfig(configPath);
+  // A preview must not include arbitrary local profile data or credentials.
+  const existing = options.write ? await readExistingConfig(configPath) : {};
   const merged = mergeHermesConfig(existing, generated);
-  const renderedConfig = options.write ? stringifyHermesConfig(merged) : renderDryRunConfig(merged);
+  const renderedConfig = options.write ? stringifyHermesConfig(merged) : renderDryRunConfig(generated);
 
   if (!options.write) {
     return {
@@ -75,6 +77,7 @@ export async function installDelxWellnessHermesProfile(options: InstallOptions =
         path.join(hermesHome, "SOUL.md"),
         path.join(hermesHome, "AGENTS.md"),
         path.join(hermesHome, "ONBOARDING.md"),
+        path.join(hermesHome, "DAILY_OPERATOR.md"),
         wellnessProfilePath,
         skillsDir
       ],
@@ -82,28 +85,24 @@ export async function installDelxWellnessHermesProfile(options: InstallOptions =
     };
   }
 
-  await fs.mkdir(hermesHome, { recursive: true });
-  await backupIfExists(configPath);
-  await fs.writeFile(configPath, renderedConfig, "utf8");
+  await fs.mkdir(hermesHome, { recursive: true, mode: 0o700 });
+  await saveProfileFile(configPath, renderedConfig);
 
   const changedFiles = [configPath];
   if (!(await exists(wellnessProfilePath))) {
-    await fs.writeFile(wellnessProfilePath, stringifyWellnessProfile(), "utf8");
+    await saveProfileFile(wellnessProfilePath, stringifyWellnessProfile(), 0o600, true);
     changedFiles.push(wellnessProfilePath);
   }
 
   await assertSafeProfileMutation(profileName, hermesHome, options.hermesHome !== undefined);
   await assertSafeProfileMutation(profileName, skillsDir, true);
   await assertNotSymlink(path.join(hermesHome, "skills"));
-  await fs.rm(skillsDir, { recursive: true, force: true });
-  await fs.mkdir(path.dirname(skillsDir), { recursive: true });
-  await fs.cp(packageSkillsDir, skillsDir, { recursive: true });
+  await installBundledSkills(packageSkillsDir, skillsDir);
   changedFiles.push(skillsDir);
 
   for (const templateName of ["SOUL.md", "AGENTS.md", "ONBOARDING.md", "DAILY_OPERATOR.md"] as const) {
     const destination = path.join(hermesHome, templateName);
-    await backupIfExists(destination);
-    await fs.copyFile(resolvePackageTemplatePath(templateName, options.packageRoot), destination);
+    await saveProfileFile(destination, await fs.readFile(resolvePackageTemplatePath(templateName, options.packageRoot)));
     changedFiles.push(destination);
   }
 
@@ -113,7 +112,7 @@ export async function installDelxWellnessHermesProfile(options: InstallOptions =
     configPath,
     dryRun: false,
     changedFiles,
-    renderedConfig: renderDryRunConfig(merged)
+    renderedConfig: renderDryRunConfig(generated)
   };
 }
 
@@ -124,17 +123,6 @@ async function readExistingConfig(configPath: string): Promise<Record<string, un
     if (isNotFound(error)) return {};
     throw error;
   }
-}
-
-async function backupIfExists(filePath: string): Promise<void> {
-  try {
-    await fs.access(filePath);
-  } catch (error) {
-    if (isNotFound(error)) return;
-    throw error;
-  }
-  const backupPath = `${filePath}.bak.${new Date().toISOString().replace(/[:.]/g, "-")}`;
-  await fs.copyFile(filePath, backupPath);
 }
 
 async function exists(filePath: string): Promise<boolean> {

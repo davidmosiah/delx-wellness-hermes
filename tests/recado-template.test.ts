@@ -91,3 +91,37 @@ test("recado prompt keeps the production safety contract", async () => {
   assert.match(prompt, /at most six short lines/i);
   assert.match(prompt, /food is missing/i);
 });
+
+test("recado context template uses public-safe defaults without personal env overrides", { skip: !hasPython }, async () => {
+  const tempHome = await fs.mkdtemp(path.join(os.tmpdir(), "recado-defaults-"));
+  const defaultNourishDir = path.join(tempHome, ".hermes", "nourish", "delx-wellness");
+  const scriptPath = path.join(packageRoot, "templates", "recado_context.py");
+  await fs.mkdir(defaultNourishDir, { recursive: true });
+  await fs.writeFile(
+    path.join(defaultNourishDir, "intake.jsonl"),
+    `${JSON.stringify({
+      id: "default-breakfast",
+      timestamp: "2026-06-30T09:00:00Z",
+      meal_type: "breakfast",
+      food_name: "oats with berries",
+      nutrients: { calories_kcal: 350, protein_g: 14 }
+    })}\n`,
+    "utf8"
+  );
+
+  const run = spawnSync("python3", [scriptPath], {
+    cwd: packageRoot,
+    encoding: "utf8",
+    env: {
+      PATH: process.env.PATH ?? "",
+      HOME: tempHome,
+      RECADO_NOW: "2026-06-30T11:00:00Z",
+      RECADO_SKIP_WHOOP: "1"
+    }
+  });
+
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /RECADO_CONTEXT_V1 user=User generated_at_local=2026-06-30 11:00 UTC/);
+  assert.match(run.stdout, /oats with berries/);
+  assert.doesNotMatch(run.stdout, /David|America\/Fortaleza|\/root\/\.hermes/);
+});

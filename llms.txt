@@ -5,7 +5,8 @@ Homepage: https://wellness.delx.ai/hermes
 NPM: https://www.npmjs.com/package/delx-wellness-hermes
 Primary command: npm exec --yes --package=delx-wellness-hermes -- delx-wellness-hermes doctor
 Daily operator: npm exec --yes --package=delx-wellness-hermes -- delx-wellness-hermes operator --prompt-only
-MCP command: delx-wellness-hermes
+Package type: CLI profile pack and installer for Hermes Agent (not an MCP server; configures local mcp_servers presets in Hermes config.yaml)
+CLI command: delx-wellness-hermes
 Agent surfaces:
 - See README for install and runtime surfaces.
 - OpenClaw sibling profile pack: https://github.com/davidmosiah/delx-wellness-openclaw

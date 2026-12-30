@@ -35,7 +35,7 @@ export function buildHermesProfileConfig(options: BuildHermesProfileConfigOption
       throw new Error("Hosted mode requires --hub-url. Do not point hosted mode at the public marketing site by default.");
     }
     mcpServers.delx_wellness_hub = {
-      url: options.hubUrl,
+      url: validateHubUrl(options.hubUrl),
       headers: {
         Authorization: "Bearer ${WELLNESS_MCP_API_KEY}"
       }
@@ -63,7 +63,7 @@ export function buildHermesProfileConfig(options: BuildHermesProfileConfigOption
         required: true,
         template: "ONBOARDING.md",
         profile_path: "wellness-profile.json",
-        next_step: "Run `delx-wellness-hermes onboarding --profile delx-wellness` or ask Hermes to use the delx-wellness-onboarding skill."
+        next_step: `Run \`delx-wellness-hermes onboarding --profile ${shellWord(profileName)}\` or ask Hermes to use the delx-wellness-onboarding skill.`
       },
       connectors: CONNECTOR_PRESETS.map((preset) => ({
         id: preset.id,
@@ -79,7 +79,12 @@ export function buildHermesProfileConfig(options: BuildHermesProfileConfigOption
 
 export function parseHermesConfig(source: string): PlainConfig {
   if (!source.trim()) return {};
-  const parsed = parse(source);
+  let parsed: unknown;
+  try {
+    parsed = parse(source);
+  } catch {
+    throw new Error("Invalid Hermes configuration. Check your local config.yaml syntax.");
+  }
   if (!isPlainObject(parsed)) throw new Error("Hermes config must be a YAML mapping");
   return parsed as PlainConfig;
 }
@@ -89,6 +94,27 @@ export function stringifyHermesConfig(config: PlainConfig): string {
     lineWidth: 0,
     singleQuote: false
   });
+}
+
+export function validateHubUrl(hubUrl: string): string {
+  const trimmed = hubUrl.trim();
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error("Hosted mode --hub-url must be a valid https:// URL.");
+  }
+  if (parsed.protocol !== "https:") {
+    throw new Error("Hosted mode --hub-url must use https://.");
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error("Hosted mode --hub-url must not embed credentials.");
+  }
+  if (parsed.hostname.toLowerCase().replace(/\.+$/, "") === "wellness.delx.ai") {
+    throw new Error("Do not point hosted mode at the public marketing site (wellness.delx.ai).");
+  }
+  if (parsed.search || parsed.hash) throw new Error("Use a hub endpoint without query parameters or fragments.");
+  return trimmed;
 }
 
 export function mergeHermesConfig(existing: PlainConfig, generated: PlainConfig): PlainConfig {
@@ -108,6 +134,11 @@ export function renderDryRunConfig(config: PlainConfig): string {
 }
 
 export function redactSecrets<T>(value: T): T {
+  if (typeof value === "string") {
+    return value.replace(/((?:Bearer|Basic)\s+)\S+/gi, "$1[redacted]")
+      .replace(/(https?:\/\/)[^\s/?#@]+@/gi, "$1[redacted]@")
+      .replace(/([?&](?:key|api[_-]?key|access[_-]?token|token|password|signature)=)[^&#\s]*/gi, "$1[redacted]") as T;
+  }
   if (Array.isArray(value)) return value.map((item) => redactSecrets(item)) as T;
   if (!isPlainObject(value)) return value;
 
@@ -145,9 +176,14 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 function isSecretLikeKey(key: string): boolean {
-  return /authorization|token|secret|password|api[_-]?key|bearer/i.test(key);
+  return /authorization|token|secret|password|passphrase|api[_-]?key|private[_-]?key|cookie|bearer|credential/i.test(key);
 }
 
 function unique(values: string[]): string[] {
   return Array.from(new Set(values));
+}
+
+function shellWord(value: string): string {
+  if (/^[A-Za-z0-9._-]+$/.test(value)) return value;
+  return `'${value.replace(/'/g, "'\\''")}'`;
 }

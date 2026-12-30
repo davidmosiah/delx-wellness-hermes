@@ -10,7 +10,6 @@ import { ONBOARDING_QUESTIONS } from "./onboarding.js";
 import { DEFAULT_PROFILE_NAME } from "./paths.js";
 
 const execFileAsync = promisify(execFile);
-const MODEL_STATUS_TIMEOUT_MS = 15_000;
 
 export type SetupOptions = {
   profileName?: string;
@@ -78,12 +77,7 @@ export async function setupDelxWellnessHermes(options: SetupOptions = {}): Promi
   if (options.testChat !== undefined) doctorOptions.testChat = options.testChat;
   const doctor = await doctorDelxWellnessHermesProfile(doctorOptions);
 
-  const modelConfigured = await isModelConfigured({
-    configPath: path.join(install.hermesHome, "config.yaml"),
-    hermesBinary,
-    hermesDetected,
-    profileName
-  });
+  const modelConfigured = await configHasModel(path.join(install.hermesHome, "config.yaml"));
 
   return {
     profileName,
@@ -168,23 +162,12 @@ async function isHermesAvailable(hermesBinary: string): Promise<boolean> {
 
 /**
  * Light model/provider detection that runs by default (unlike the opt-in
- * --test-chat smoke). It avoids a full inference round-trip: first it reads the
- * profile config.yaml for a model/provider key, then — only if Hermes is
- * available and the config was inconclusive — it tries a cheap `model --status`
- * probe. Any probe failure is treated as "could not confirm" rather than an
- * error, so this never throws and never flips doctor.ready.
+ * --test-chat smoke). It avoids a full inference round-trip and reads the
+ * profile config.yaml directly for both legacy string keys and the Hermes
+ * Agent v0.12+ mapping (`model: { default, provider }`). Any read/parse
+ * failure is treated as "could not confirm" rather than an error, so this
+ * never throws and never flips doctor.ready.
  */
-async function isModelConfigured(input: {
-  configPath: string;
-  hermesBinary: string;
-  hermesDetected: boolean;
-  profileName: string;
-}): Promise<boolean> {
-  if (await configHasModel(input.configPath)) return true;
-  if (!input.hermesDetected) return false;
-  return probeModelStatus(input.hermesBinary, input.profileName);
-}
-
 async function configHasModel(configPath: string): Promise<boolean> {
   try {
     const config = parseHermesConfig(await fs.readFile(configPath, "utf8"));
@@ -194,30 +177,20 @@ async function configHasModel(configPath: string): Promise<boolean> {
   }
 }
 
-function hasModelKey(config: Record<string, unknown>): boolean {
+export function hasModelKey(config: Record<string, unknown>): boolean {
   if (isNonEmptyString(config.model)) return true;
+  if (isPlainRecord(config.model)) {
+    if (isNonEmptyString(config.model.default) || isNonEmptyString(config.model.provider)) return true;
+  }
   if (isNonEmptyString(config.provider)) return true;
-  const inference = config.inference;
-  if (typeof inference === "object" && inference !== null && !Array.isArray(inference)) {
-    const record = inference as Record<string, unknown>;
-    if (isNonEmptyString(record.model) || isNonEmptyString(record.provider)) return true;
+  if (isPlainRecord(config.inference)) {
+    if (isNonEmptyString(config.inference.model) || isNonEmptyString(config.inference.provider)) return true;
   }
   return false;
 }
 
-async function probeModelStatus(hermesBinary: string, profileName: string): Promise<boolean> {
-  try {
-    const { stdout, stderr } = await execFileAsync(
-      hermesBinary,
-      ["-p", profileName, "model", "--status"],
-      { timeout: MODEL_STATUS_TIMEOUT_MS, maxBuffer: 32_000 }
-    );
-    const output = `${stdout}${stderr}`;
-    if (/no model|not configured|no inference provider|none configured/i.test(output)) return false;
-    return output.trim().length > 0;
-  } catch {
-    return false;
-  }
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function isNonEmptyString(value: unknown): boolean {

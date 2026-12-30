@@ -20,9 +20,9 @@ except Exception:  # pragma: no cover - Python <3.9 fallback for unusual hosts.
     ZoneInfo = None  # type: ignore[assignment]
 
 
-DEFAULT_HERMES_HOME = "/root/.hermes"
-DEFAULT_PROFILE = "david"
-DEFAULT_TIMEZONE = "America/Fortaleza"
+DEFAULT_HERMES_HOME = os.path.expanduser("~/.hermes")
+DEFAULT_PROFILE = "delx-wellness"
+DEFAULT_TIMEZONE = "UTC"
 DEFAULT_LOOKBACK_DAYS = 2
 DEFAULT_MAX_ENTRIES = 12
 
@@ -185,6 +185,7 @@ def load_whoop_context() -> str:
     if os.environ.get("RECADO_SKIP_WHOOP") == "1":
         return "(WHOOP context skipped by RECADO_SKIP_WHOOP=1.)"
     try:
+        # Optional local host helper module (not bundled with delx-wellness-hermes).
         from whoop_digest_context_lib import daily_context
 
         return str(daily_context())
@@ -236,7 +237,7 @@ def print_food(entries: list[dict[str, Any]]) -> None:
 
 
 def main() -> None:
-    user_name = os.environ.get("RECADO_USER_NAME", "David")
+    user_name = os.environ.get("RECADO_USER_NAME", "User")
     print(f"RECADO_CONTEXT_V1 user={user_name} generated_at_local={now_utc().astimezone(LOCAL_TZ).strftime('%Y-%m-%d %H:%M %Z')}")
     print("\n## WHOOP context (recovery / sleep / strain / HRV)\n")
     print(load_whoop_context())

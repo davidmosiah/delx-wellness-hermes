@@ -1,13 +1,23 @@
+import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { assertProfileName } from "./profile-path-safety.js";
+import { assertProfileName, isDefaultProfileName } from "./profile-path-safety.js";
 
 export const DEFAULT_PROFILE_NAME = "delx-wellness";
 
-export function resolveHermesHome(profileName = DEFAULT_PROFILE_NAME, homeDir = process.env.HOME): string {
+function defaultHomeDir(): string {
+  if (process.env.HOME) return process.env.HOME;
+  try {
+    return homedir();
+  } catch {
+    return "";
+  }
+}
+
+export function resolveHermesHome(profileName = DEFAULT_PROFILE_NAME, homeDir = defaultHomeDir()): string {
   assertProfileName(profileName);
   if (!homeDir) throw new Error("HOME is required to resolve Hermes profile paths");
-  if (profileName === "default") return path.join(homeDir, ".hermes");
+  if (isDefaultProfileName(profileName)) return path.join(homeDir, ".hermes");
   return path.join(homeDir, ".hermes", "profiles", profileName);
 }
 

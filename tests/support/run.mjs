@@ -81,14 +81,15 @@ for(const op of ['install','uninstall']) {
 for(const which of ['HOME','default','case-root']) {
  reject(`API install protected skills override ${which}`,'install',f=>({profileName:'safe',skillsDir:which==='HOME'?f.home:which==='default'?path.join(f.home,'.hermes'):f.dir,write:true}));
 }
-// Positive controls exercise install dry-run and real uninstall backup/remove.
-// Installer fs.cp write path is already covered by existing CI; its parent-stat
-// implementation needs broader read permissions than this deliberately strict
-// harness grants. Do not broaden reads merely to make that control pass.
+// Only a matching generated profile can be archived. Preserve its full contents.
+reject('unrelated profile stays in place','uninstall',{profileName:'safe',write:true},f=>{
+ fs.mkdirSync(f.profile);
+ fs.writeFileSync(path.join(f.profile,'config.yaml'),'model: unrelated\n');
+},true);
 for(const name of ['Meu perfil','健康','valid-name_1']) {
  const f=fixture(`positive CLI dry-install + write-uninstall ${name}`),beforeDefault=fs.readFileSync(path.join(f.home,'.hermes','config.yaml'),'utf8');
  const target=path.join(f.profiles,name);
- fs.mkdirSync(target);fs.writeFileSync(path.join(target,'config.yaml'),'model: fake-profile\n');
+ fs.mkdirSync(target);fs.writeFileSync(path.join(target,'config.yaml'),JSON.stringify({model:'fake-profile',delx_wellness:{generated_by:'delx-wellness-hermes',profile_name:name}}));
  const config=fs.readFileSync(path.join(target,'config.yaml'),'utf8');
  const beforeDry=snapshot(f.dir),installed=run(f,'install',{profileName:name,write:false},true);
  assert.equal(installed.status,0,installed.stderr);assert.deepEqual(snapshot(f.dir),beforeDry);
@@ -96,15 +97,15 @@ for(const name of ['Meu perfil','健康','valid-name_1']) {
  assert.equal(dry.status,0,dry.stderr);assert.deepEqual(snapshot(f.dir),beforeDry);
  const removed=run(f,'uninstall',{profileName:name,write:true},true);
  assert.equal(removed.status,0,removed.stderr);assert.equal(fs.existsSync(target),false);
- const backups=fs.readdirSync(f.profiles).filter(n=>n.startsWith(name+'.config.yaml.bak.'));
- assert.equal(backups.length,1);assert.equal(fs.readFileSync(path.join(f.profiles,backups[0]),'utf8'),config);
+ const backups=fs.readdirSync(f.profiles).filter(n=>n.startsWith('.wellness-backup-'));
+ assert.equal(backups.length,1);assert.equal(fs.readFileSync(path.join(f.profiles,backups[0],'profile','config.yaml'),'utf8'),config);
  assert.equal(fs.readFileSync(path.join(f.home,'.hermes','config.yaml'),'utf8'),beforeDefault);
  assert.equal(fs.readFileSync(path.join(f.profiles,'unrelated','keep.txt'),'utf8'),'unrelated-sentinel');
  results.push({label:f.label,status:'PASS'});
 }
 {
  const f=fixture('positive API custom dry-install + write-uninstall'),custom=path.join(f.dir,'custom-profile'),skills=path.join(f.dir,'custom-skills');
- fs.mkdirSync(custom);fs.writeFileSync(path.join(custom,'config.yaml'),'model: fake-custom\n');
+ fs.mkdirSync(custom);fs.writeFileSync(path.join(custom,'config.yaml'),JSON.stringify({model:'fake-custom',delx_wellness:{generated_by:'delx-wellness-hermes',profile_name:'Meu perfil'}}));
  fs.mkdirSync(skills);fs.writeFileSync(path.join(skills,'keep.txt'),'caller-managed');
  const before=snapshot(f.dir),installed=run(f,'install',{profileName:'Meu perfil',hermesHome:custom,skillsDir:skills,write:false});
  assert.equal(installed.status,0,installed.stderr);assert.deepEqual(snapshot(f.dir),before);

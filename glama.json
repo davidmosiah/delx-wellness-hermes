@@ -1,5 +1,7 @@
 {
-  "$schema": "https://glama.ai/mcp/schemas/server.json",
+  "type": "hermes-profile-pack",
+  "mcpServer": false,
+  "note": "CLI installer and Hermes Agent profile pack that configures external wellness MCP servers; not an MCP server itself.",
   "maintainers": [
     "davidmosiah"
   ]

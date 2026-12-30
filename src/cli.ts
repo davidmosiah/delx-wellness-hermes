@@ -1,3 +1,4 @@
+import { parseArgs, resolveSetupDryRun, resolveWriteFlag } from "./cli-args.js";
 import { CONNECTOR_PRESETS, formatConnectorPresets, type ConnectorId } from "./connector-presets.js";
 import { doctorDelxWellnessHermesProfile, formatDoctorReport } from "./doctor.js";
 import { runDelxWellnessE2E } from "./e2e.js";
@@ -8,11 +9,6 @@ import { formatSetupResult, setupDelxWellnessHermes } from "./setup.js";
 import { uninstallDelxWellnessHermesProfile, type UninstallResult } from "./uninstall.js";
 import type { DoctorReport } from "./doctor.js";
 import type { WellnessLanguage } from "./wellness-profile.js";
-
-type ParsedArgs = {
-  command: string;
-  options: Record<string, string | boolean>;
-};
 
 async function main(argv: string[]): Promise<void> {
   const parsed = parseArgs(argv);
@@ -26,7 +22,7 @@ async function main(argv: string[]): Promise<void> {
     const installOptions: Parameters<typeof installDelxWellnessHermesProfile>[0] = {
       profileName: stringOption(parsed.options.profile, "delx-wellness"),
       mode: parsed.options.mode === "hosted" ? "hosted" : "local",
-      write: parsed.options.write === true
+      write: resolveWriteFlag(parsed.options)
     };
     const hubUrl = stringOption(parsed.options["hub-url"], undefined);
     const connectorMode = connectorModeOption(parsed.options["connector-mode"]);
@@ -51,7 +47,7 @@ async function main(argv: string[]): Promise<void> {
     const setupOptions: Parameters<typeof setupDelxWellnessHermes>[0] = {
       profileName: stringOption(parsed.options.profile, "delx-wellness"),
       mode: parsed.options.mode === "hosted" ? "hosted" : "local",
-      dryRun: parsed.options["dry-run"] === true,
+      dryRun: resolveSetupDryRun(parsed.options),
       skipSmoke: parsed.options["skip-smoke"] === true,
       testChat: parsed.options["test-chat"] === true
     };
@@ -114,7 +110,7 @@ async function main(argv: string[]): Promise<void> {
   if (parsed.command === "uninstall") {
     const uninstallOptions: Parameters<typeof uninstallDelxWellnessHermesProfile>[0] = {
       profileName: stringOption(parsed.options.profile, "delx-wellness"),
-      write: parsed.options.write === true
+      write: resolveWriteFlag(parsed.options)
     };
     const result = await uninstallDelxWellnessHermesProfile(uninstallOptions);
     if (parsed.options.json === true) {
@@ -129,7 +125,7 @@ async function main(argv: string[]): Promise<void> {
     const language = languageOption(parsed.options.language);
     const onboardingOptions: Parameters<typeof createOnboardingFile>[0] = {
       profileName: stringOption(parsed.options.profile, "delx-wellness"),
-      write: parsed.options.write === true
+      write: resolveWriteFlag(parsed.options)
     };
     if (language !== undefined) onboardingOptions.language = language;
     const result = await createOnboardingFile(onboardingOptions);
@@ -150,7 +146,7 @@ async function main(argv: string[]): Promise<void> {
   if (parsed.command === "operator") {
     const operatorOptions: Parameters<typeof createDailyOperatorFile>[0] = {
       profileName: stringOption(parsed.options.profile, "delx-wellness"),
-      write: parsed.options.write === true
+      write: resolveWriteFlag(parsed.options)
     };
     const result = await createDailyOperatorFile(operatorOptions);
 
@@ -205,40 +201,6 @@ async function main(argv: string[]): Promise<void> {
   console.error("");
   printUsage();
   process.exitCode = 1;
-}
-
-const BOOLEAN_FLAGS = new Set([
-  "write",
-  "dry-run",
-  "json",
-  "run-hermes",
-  "test-chat",
-  "skip-smoke"
-]);
-
-function parseArgs(argv: string[]): ParsedArgs {
-  const [command = "help", ...rest] = argv;
-  const options: Record<string, string | boolean> = {};
-
-  for (let index = 0; index < rest.length; index += 1) {
-    const arg = rest[index];
-    if (!arg?.startsWith("--")) continue;
-    const key = arg.slice(2);
-    // Known boolean flags are simply `true` when present — no value consumed.
-    if (BOOLEAN_FLAGS.has(key)) {
-      options[key] = true;
-      continue;
-    }
-    const value = rest[index + 1];
-    if (!value || value.startsWith("--")) {
-      options[key] = true;
-      continue;
-    }
-    options[key] = value;
-    index += 1;
-  }
-
-  return { command, options };
 }
 
 function stringOption(value: string | boolean | undefined, fallback: string): string;
@@ -327,12 +289,13 @@ function formatUninstallResult(result: UninstallResult): string {
 
   if (result.dryRun) {
     lines.push("");
-    lines.push("Would remove the profile home shown above.");
+    lines.push("Would archive this profile if its installation metadata matches.");
     lines.push(`Re-run with --write to apply: npx -y delx-wellness-hermes uninstall --profile ${result.profileName} --write`);
     return lines.join("\n");
   }
 
   lines.push("");
+  if (result.archivePath) lines.push(`Archived profile at ${result.archivePath}`);
   if (result.backupPath) lines.push(`Backed up config.yaml to: ${result.backupPath}`);
   lines.push("Removed:");
   for (const removed of result.removedPaths) {

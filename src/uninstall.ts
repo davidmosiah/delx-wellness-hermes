@@ -1,7 +1,8 @@
+import { parseHermesConfig } from "./config-generator.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { DEFAULT_PROFILE_NAME, resolveHermesHome } from "./paths.js";
-import { assertSafeProfileMutation, assertNotSymlink } from "./profile-path-safety.js";
+import { assertSafeProfileMutation, assertNotSymlink, isDefaultProfileName } from "./profile-path-safety.js";
 
 export type UninstallOptions = {
   profileName?: string;
@@ -15,19 +16,17 @@ export type UninstallResult = {
   existed: boolean;
   dryRun: boolean;
   backupPath?: string;
+  archivePath?: string;
   removedPaths: string[];
 };
 
 /**
- * Remove a Delx Wellness Hermes profile. The installer owns the whole
- * `~/.hermes/profiles/<name>/` directory, so uninstall backs up config.yaml
- * (the one file a user might have merged their own model/keys into) and then
- * removes the profile home. Writing into the default Hermes profile is refused,
- * mirroring the install guard. Without `write: true` this is a dry run.
+ * Archive a matching Delx Wellness profile in a private sibling directory.
+ * This preserves personal files and settings. Without write this is a preview.
  */
 export async function uninstallDelxWellnessHermesProfile(options: UninstallOptions = {}): Promise<UninstallResult> {
   const profileName = options.profileName ?? DEFAULT_PROFILE_NAME;
-  if (profileName === "default") {
+  if (isDefaultProfileName(profileName)) {
     throw new Error("Refusing to uninstall the default Hermes profile. Pass --profile delx-wellness.");
   }
 
@@ -54,25 +53,20 @@ export async function uninstallDelxWellnessHermesProfile(options: UninstallOptio
     removedPaths: [hermesHome]
   };
 
-  const backupPath = await backupConfig(configPath, hermesHome);
-  if (backupPath) result.backupPath = backupPath;
-
+  const config = parseHermesConfig(await fs.readFile(configPath, "utf8"));
+  const metadata = config.delx_wellness as Record<string, unknown> | undefined;
+  if (metadata?.generated_by !== "delx-wellness-hermes" || metadata.profile_name !== profileName) {
+    throw new Error("Refusing to archive a profile without matching Delx Wellness metadata.");
+  }
   await assertSafeProfileMutation(profileName, hermesHome, options.hermesHome !== undefined);
-  await fs.rm(hermesHome, { recursive: true, force: true });
+  // Keep the complete profile recoverable, including custom files. The
+  // archive is private and outside the active profile, on the same volume.
+  const container = await fs.mkdtemp(path.join(path.dirname(hermesHome), ".wellness-backup-"));
+  const archive = path.join(container, "profile");
+  await fs.rename(hermesHome, archive);
+  result.archivePath = archive;
+  result.backupPath = path.join(archive, "config.yaml");
   return result;
-}
-
-/**
- * Copy config.yaml to a sibling `<profile>.config.yaml.bak.<ts>` *outside* the
- * profile dir before we delete the dir, so the backup survives removal.
- */
-async function backupConfig(configPath: string, hermesHome: string): Promise<string | undefined> {
-  if (!(await exists(configPath))) return undefined;
-  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-  const backupPath = path.join(path.dirname(hermesHome), `${path.basename(hermesHome)}.config.yaml.bak.${stamp}`);
-  await fs.mkdir(path.dirname(backupPath), { recursive: true });
-  await fs.copyFile(configPath, backupPath);
-  return backupPath;
 }
 
 async function exists(filePath: string): Promise<boolean> {

@@ -170,3 +170,29 @@ test("Sensitive connectors (cycle, cgm, eight-sleep, air) are NOT enabled by def
     );
   }
 });
+
+test("public connector presets pin hardened npm releases across all 15 connectors", () => {
+  const expectedPins: Record<Exclude<ConnectorId, "exercise_catalog">, string> = {
+    whoop: "whoop-mcp-unofficial@0.7.0",
+    garmin: "garmin-mcp-unofficial@0.8.0",
+    oura: "oura-mcp-unofficial@0.8.0",
+    strava: "strava-mcp-unofficial@0.7.0",
+    fitbit: "fitbit-mcp-unofficial@0.7.0",
+    google_health: "google-health-mcp-unofficial@0.8.0",
+    withings: "withings-mcp-unofficial@0.6.0",
+    apple_health: "apple-health-mcp-unofficial@0.8.1",
+    samsung_health: "samsung-health-mcp-unofficial@0.8.1",
+    polar: "polar-mcp-unofficial@0.6.0",
+    eight_sleep: "eight-sleep-mcp-unofficial@0.2.13",
+    nourish: "wellness-nourish@0.9.0",
+    wellness_air: "wellness-air@0.8.0",
+    wellness_cycle_coach: "wellness-cycle-coach@0.5.0",
+    wellness_cgm: "wellness-cgm-mcp@0.6.4"
+  };
+
+  for (const [id, expectedSpec] of Object.entries(expectedPins) as Array<[Exclude<ConnectorId, "exercise_catalog">, string]>) {
+    const preset = getConnectorPreset(id);
+    const cfg = buildLocalMcpServerConfig(preset);
+    assert.deepEqual(cfg, { command: "npx", args: ["-y", expectedSpec] });
+  }
+});

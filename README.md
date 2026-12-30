@@ -412,3 +412,12 @@ Follow on X: [@delx369](https://x.com/delx369)
 MIT &mdash; see [LICENSE](LICENSE). Community: [Code of Conduct](CODE_OF_CONDUCT.md).
 
 <sub>Hermes is a project of NousResearch. WHOOP, Oura, Garmin, Strava, Fitbit, Google Health, Withings, Apple Health, Samsung Health and Polar are trademarks of their respective owners. This profile pack is not affiliated with, endorsed by, or supported by any of them.</sub>
+
+
+### Local file safety on the development branch
+
+The installer updates the bundled skill files individually and leaves unrelated skills in place. It saves a private backup of changed files and rejects linked targets. The Apple Health and Samsung Health presets use the published 0.8.1 packages.
+
+With `uninstall --write`, the CLI moves a matching profile to a private sibling archive and prints the recovery path. The archive contains personal settings. Keep it private.
+
+The preview shows the generated settings only. Personal fields in an existing configuration stay local. Use `--dry-run` to preview a change without writing files.

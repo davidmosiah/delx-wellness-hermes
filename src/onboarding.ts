@@ -1,6 +1,8 @@
+import { saveProfileFile } from "./profile-path-safety.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { DEFAULT_PROFILE_NAME, resolveHermesHome, resolvePackageTemplatePath } from "./paths.js";
+import { assertNotSymlink, assertProfileName, assertSafeProfileMutation, isDefaultProfileName } from "./profile-path-safety.js";
 import { stringifyWellnessProfile, type WellnessLanguage } from "./wellness-profile.js";
 
 export type OnboardingQuestion = {
@@ -55,15 +57,22 @@ export async function createOnboardingFile(options: {
   language?: WellnessLanguage;
 } = {}): Promise<OnboardingResult> {
   const profileName = options.profileName ?? DEFAULT_PROFILE_NAME;
+  assertProfileName(profileName);
+  if (isDefaultProfileName(profileName) && options.write) {
+    throw new Error("Refusing to write onboarding files into the default Hermes profile. Use --profile delx-wellness.");
+  }
   const hermesHome = options.hermesHome ?? resolveHermesHome(profileName);
   const onboardingPath = path.join(hermesHome, "ONBOARDING.md");
   const wellnessProfilePath = path.join(hermesHome, "wellness-profile.json");
 
   if (options.write) {
-    await fs.mkdir(hermesHome, { recursive: true });
-    await fs.copyFile(resolvePackageTemplatePath("ONBOARDING.md", options.packageRoot), onboardingPath);
+    await assertSafeProfileMutation(profileName, hermesHome, options.hermesHome !== undefined);
+    await assertNotSymlink(onboardingPath);
+    await assertNotSymlink(wellnessProfilePath);
+    await fs.mkdir(hermesHome, { recursive: true, mode: 0o700 });
+    await saveProfileFile(onboardingPath, await fs.readFile(resolvePackageTemplatePath("ONBOARDING.md", options.packageRoot)));
     if (!(await exists(wellnessProfilePath))) {
-      await fs.writeFile(wellnessProfilePath, stringifyWellnessProfile(), "utf8");
+      await saveProfileFile(wellnessProfilePath, stringifyWellnessProfile(), 0o600, true);
     }
   }
 

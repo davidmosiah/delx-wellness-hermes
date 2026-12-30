@@ -3,7 +3,8 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { assertProfileName, assertSafeProfileMutation, assertNotSymlink } from "../src/profile-path-safety.js";
+import { assertProfileName, assertSafeProfileMutation, assertNotSymlink, isDefaultProfileName } from "../src/profile-path-safety.js";
+import { resolveHermesHome } from "../src/paths.js";
 
 // Synthetic fixtures only. Never invoke installer/uninstaller or recursive rm.
 async function fixture() {
@@ -94,4 +95,65 @@ test("operator-configured Hermes root relocation is trusted but its root remains
   await fs.symlink(relocated, path.join(user, ".hermes"), "dir");
   await assertSafeProfileMutation("Meu perfil", path.join(user, ".hermes", "profiles", "Meu perfil"), false, user);
   await assert.rejects(assertSafeProfileMutation("safe", relocated, true, user));
+});
+
+test("blocks case-insensitive default profile variants and maps them to ~/.hermes", async () => {
+  const { user, profiles } = await fixture();
+  for (const variant of ["default", "Default", "DEFAULT"]) {
+    assert.equal(isDefaultProfileName(variant), true);
+    assert.equal(resolveHermesHome(variant, user), path.join(user, ".hermes"));
+    await assert.rejects(
+      assertSafeProfileMutation(variant, path.join(profiles, variant), false, user),
+      /default Hermes profile/i
+    );
+  }
+  assert.equal(isDefaultProfileName(" default "), true);
+  await assert.rejects(
+    assertSafeProfileMutation(" default ", path.join(profiles, " default "), false, user),
+    /default Hermes profile|Invalid Hermes profile name/i
+  );
+  assert.equal(isDefaultProfileName("delx-wellness"), false);
+});
+
+test("resolveHermesHome falls back to os.homedir() when HOME is unset", () => {
+  const previousHome = process.env.HOME;
+  delete process.env.HOME;
+  try {
+    assert.equal(
+      resolveHermesHome("delx-wellness"),
+      path.join(os.homedir(), ".hermes", "profiles", "delx-wellness")
+    );
+  } finally {
+    if (previousHome !== undefined) process.env.HOME = previousHome;
+  }
+});
+
+import { saveProfileFile, installBundledSkills } from "../src/profile-path-safety.js";
+
+test("bundled skills preserve unrelated files and reject linked destinations", async () => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "private-skills-"));
+  const from = path.join(tmp, "source");
+  const target = path.join(tmp, "target");
+  await fs.mkdir(from);
+  await fs.mkdir(target);
+  await fs.writeFile(path.join(from, "SKILL.md"), "packaged");
+  await fs.writeFile(path.join(target, "notes.txt"), "personal fixture");
+  await installBundledSkills(from, target);
+  assert.equal(await fs.readFile(path.join(target, "notes.txt"), "utf8"), "personal fixture");
+  await saveProfileFile(path.join(target, "SKILL.md"), "new version");
+  const files = await fs.readdir(target);
+  const backup = files.find(item => item.startsWith("SKILL.md.bak."));
+  assert.ok(backup);
+  assert.equal(await fs.readFile(path.join(target, backup), "utf8"), "packaged");
+  if (process.platform !== "win32") assert.equal((await fs.stat(path.join(target, backup))).mode & 0o777, 0o600);
+  await fs.link(path.join(target, "notes.txt"), path.join(target, "linked.txt"));
+  await assert.rejects(saveProfileFile(path.join(target, "linked.txt"), "new"), /hard-linked/);
+  assert.equal(await fs.readFile(path.join(target, "notes.txt"), "utf8"), "personal fixture");
+});
+
+test("an explicit destination cannot overwrite default skills or another profile", async () => {
+  const {user, profiles} = await fixture();
+  await assert.rejects(assertSafeProfileMutation("safe", path.join(user, ".hermes", "skills"), true, user));
+  await assert.rejects(assertSafeProfileMutation("safe", path.join(profiles, "other"), true, user));
+  await assertSafeProfileMutation("safe", path.join(profiles, "safe", "skills"), true, user);
 });

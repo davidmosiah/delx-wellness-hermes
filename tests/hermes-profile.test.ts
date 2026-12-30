@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -13,6 +14,7 @@ import {
   formatDailyOperatorPrompt,
   formatDoctorReport,
   formatOnboardingQuestions,
+  hasModelKey,
   installDelxWellnessHermesProfile,
   liteConnectorIds,
   mergeHermesConfig,
@@ -444,10 +446,13 @@ test("uninstall --write backs up config and removes the profile home", async () 
   await installDelxWellnessHermesProfile({ hermesHome, packageRoot, write: true });
   assert.equal(await exists(path.join(hermesHome, "config.yaml")), true);
 
+  await fs.writeFile(path.join(hermesHome, "custom-note.txt"), "local fixture");
   const result = await uninstallDelxWellnessHermesProfile({ hermesHome, write: true });
 
   assert.equal(result.dryRun, false);
   assert.equal(result.existed, true);
+  assert.ok(result.archivePath);
+  assert.equal(await fs.readFile(path.join(result.archivePath, "custom-note.txt"), "utf8"), "local fixture");
   assert.equal(await exists(hermesHome), false);
   assert.ok(result.backupPath, "expected a config backup path");
   assert.equal(await exists(result.backupPath!), true);
@@ -500,6 +505,182 @@ test("doctor human report surfaces a To fix block for failing checks", async () 
   assert.match(text, /delx-wellness-hermes setup/);
 });
 
+test("hasModelKey and setup recognize Hermes v0.12 object model config without probing model --status", async () => {
+  assert.equal(hasModelKey({ model: { default: "anthropic/claude-sonnet-4-5", provider: "openrouter" } }), true);
+  assert.equal(hasModelKey({ model: { provider: "nous" } }), true);
+  assert.equal(hasModelKey({ model: { default: "", provider: "" } }), false);
+  assert.equal(hasModelKey({ model: {} }), false);
+  assert.equal(hasModelKey({ model: "openai/gpt-5.2" }), true);
+  assert.equal(hasModelKey({ model: "" }), false);
+
+  const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "delx-wellness-hermes-model-obj-"));
+  const hermesHome = path.join(tempDir, ".hermes", "profiles", "delx-wellness");
+  const hermesBinary = path.join(tempDir, "fake-hermes");
+  const invocationLog = path.join(tempDir, "hermes-invocations.log");
+
+  await fs.mkdir(hermesHome, { recursive: true });
+  await fs.writeFile(
+    path.join(hermesHome, "config.yaml"),
+    `model:\n  default: anthropic/claude-sonnet-4-5\n  provider: openrouter\n`,
+    "utf8"
+  );
+  await fs.writeFile(hermesBinary, `#!/usr/bin/env bash
+echo "$*" >> ${JSON.stringify(invocationLog)}
+if [[ "$*" == "--version" ]]; then
+  echo "Hermes Agent v0.12.0"
+  exit 0
+fi
+if [[ "$*" == "-p "*" mcp list" ]]; then
+  echo "MCP Servers:"
+  exit 0
+fi
+exit 2
+`, "utf8");
+  await fs.chmod(hermesBinary, 0o755);
+
+  const setup = await setupDelxWellnessHermes({
+    hermesHome,
+    packageRoot,
+    hermesBinary,
+    skipSmoke: true
+  });
+
+  assert.equal(setup.modelConfigured, true);
+  const invocations = await fs.readFile(invocationLog, "utf8");
+  assert.doesNotMatch(invocations, /model --status/);
+
+  // Fresh profile with empty model mapping still reports false without calling model --status.
+  const emptyHome = path.join(tempDir, ".hermes", "profiles", "empty-model");
+  await fs.mkdir(emptyHome, { recursive: true });
+  await fs.writeFile(path.join(emptyHome, "config.yaml"), `model: {}\n`, "utf8");
+  const emptySetup = await setupDelxWellnessHermes({
+    profileName: "empty-model",
+    hermesHome: emptyHome,
+    packageRoot,
+    hermesBinary,
+    skipSmoke: true
+  });
+  assert.equal(emptySetup.modelConfigured, false);
+  const allInvocations = await fs.readFile(invocationLog, "utf8");
+  assert.doesNotMatch(allInvocations, /model --status/);
+});
+
+test("onboarding and operator reject default variants, traversal, and symlinked targets", async () => {
+  const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "delx-wellness-onboarding-safety-"));
+  const hermesHome = path.join(tempDir, ".hermes", "profiles", "safe");
+  const sentinel = path.join(tempDir, "sentinel.txt");
+  const danglingTarget = path.join(tempDir, "must-not-be-created.json");
+  await fs.mkdir(hermesHome, { recursive: true });
+  await fs.writeFile(sentinel, "untouched-sentinel", "utf8");
+
+  for (const variant of ["default", "Default", "DEFAULT"]) {
+    await assert.rejects(
+      () => createOnboardingFile({ profileName: variant, hermesHome, packageRoot, write: true }),
+      /default Hermes profile/i
+    );
+    await assert.rejects(
+      () => createDailyOperatorFile({ profileName: variant, hermesHome, packageRoot, write: true }),
+      /default Hermes profile/i
+    );
+    await assert.rejects(
+      () => installDelxWellnessHermesProfile({ profileName: variant, hermesHome, packageRoot, write: true }),
+      /default Hermes profile/i
+    );
+    await assert.rejects(
+      () => uninstallDelxWellnessHermesProfile({ profileName: variant, hermesHome, write: true }),
+      /default Hermes profile/i
+    );
+  }
+  await assert.rejects(
+    () => createOnboardingFile({ profileName: " default ", hermesHome, packageRoot, write: true }),
+    /default Hermes profile|Invalid Hermes profile name/i
+  );
+  await assert.rejects(
+    () => createDailyOperatorFile({ profileName: " default ", hermesHome, packageRoot, write: true }),
+    /default Hermes profile|Invalid Hermes profile name/i
+  );
+
+  for (const badName of ["../outside", "a/b", ""]) {
+    await assert.rejects(
+      () => createOnboardingFile({ profileName: badName, packageRoot, write: true }),
+      /Invalid Hermes profile name/i
+    );
+    await assert.rejects(
+      () => createDailyOperatorFile({ profileName: badName, packageRoot, write: true }),
+      /Invalid Hermes profile name/i
+    );
+  }
+
+  await fs.symlink(sentinel, path.join(hermesHome, "ONBOARDING.md"));
+  await assert.rejects(
+    () => createOnboardingFile({ profileName: "safe", hermesHome, packageRoot, write: true }),
+    /symlinked/i
+  );
+  await fs.unlink(path.join(hermesHome, "ONBOARDING.md"));
+
+  await fs.symlink(danglingTarget, path.join(hermesHome, "wellness-profile.json"));
+  await assert.rejects(
+    () => createOnboardingFile({ profileName: "safe", hermesHome, packageRoot, write: true }),
+    /symlinked/i
+  );
+  assert.equal(await exists(danglingTarget), false);
+  await fs.unlink(path.join(hermesHome, "wellness-profile.json"));
+
+  await fs.symlink(sentinel, path.join(hermesHome, "DAILY_OPERATOR.md"));
+  await assert.rejects(
+    () => createDailyOperatorFile({ profileName: "safe", hermesHome, packageRoot, write: true }),
+    /symlinked/i
+  );
+  assert.equal(await fs.readFile(sentinel, "utf8"), "untouched-sentinel");
+});
+
+test("dry-run install lists DAILY_OPERATOR.md and config onboarding next_step uses dynamic profileName", async () => {
+  const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "delx-wellness-dryrun-files-"));
+  const hermesHome = path.join(tempDir, ".hermes", "profiles", "custom-wellness");
+
+  const dryInstall = await installDelxWellnessHermesProfile({
+    profileName: "custom-wellness",
+    hermesHome,
+    packageRoot,
+    write: false
+  });
+  assert.ok(
+    dryInstall.changedFiles.includes(path.join(hermesHome, "DAILY_OPERATOR.md")),
+    "dry-run changedFiles must include DAILY_OPERATOR.md"
+  );
+
+  const customConfig = buildHermesProfileConfig({
+    profileName: "custom-wellness",
+    skillsDir: "/opt/delx/skills"
+  });
+  const customDelx = customConfig.delx_wellness as { onboarding?: { next_step?: string } };
+  assert.match(customDelx.onboarding?.next_step ?? "", /onboarding --profile custom-wellness`/);
+
+  const spacedConfig = buildHermesProfileConfig({
+    profileName: "Meu perfil",
+    skillsDir: "/opt/delx/skills"
+  });
+  const spacedDelx = spacedConfig.delx_wellness as { onboarding?: { next_step?: string } };
+  assert.match(spacedDelx.onboarding?.next_step ?? "", /onboarding --profile 'Meu perfil'`/);
+});
+
+test("CLI operator --prompt-only stays boolean even when followed by a trailing argument", async () => {
+  const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "delx-wellness-cli-prompt-only-"));
+  const run = spawnSync(
+    process.execPath,
+    ["--import", "tsx", path.join(packageRoot, "src", "cli.ts"), "operator", "--prompt-only", "ignored-positional"],
+    {
+      cwd: packageRoot,
+      encoding: "utf8",
+      env: { ...process.env, HOME: tempDir }
+    }
+  );
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(run.stdout.trim(), formatDailyOperatorPrompt().trim());
+  assert.doesNotMatch(run.stdout, /^Delx Wellness Daily Operator$/m);
+  assert.doesNotMatch(run.stdout, /^--- prompt ---$/m);
+});
+
 async function exists(filePath: string): Promise<boolean> {
   try {
     await fs.access(filePath);
@@ -508,3 +689,32 @@ async function exists(filePath: string): Promise<boolean> {
     return false;
   }
 }
+
+import { parseArgs, resolveWriteFlag, resolveSetupDryRun } from "../src/cli-args.js";
+
+test("a preview never includes unrelated user data or a local parser excerpt", async () => {
+  const folder = await fs.mkdtemp(path.join(os.tmpdir(), "wellness-preview-"));
+  const config = path.join(folder, "config.yaml");
+  const local = JSON.stringify({ note: "private-fixture-text" });
+  await fs.writeFile(config, local);
+  const options = { hermesHome: folder, packageRoot };
+  const preview = await installDelxWellnessHermesProfile(options);
+  assert.doesNotMatch(preview.renderedConfig, /private-fixture-text/);
+  assert.equal(await fs.readFile(config, "utf8"), local);
+  const result = await installDelxWellnessHermesProfile({ ...options, write: true });
+  assert.doesNotMatch(result.renderedConfig, /private-fixture-text/);
+  assert.equal(parseHermesConfig(await fs.readFile(config, "utf8")).note, "private-fixture-text");
+  await fs.writeFile(config, '{ "private-fixture-text": [');
+  await assert.rejects(installDelxWellnessHermesProfile({ ...options, write: true }), (error: Error) => {
+    assert.match(error.message, /Invalid Hermes configuration/);
+    assert.doesNotMatch(error.message, /private-fixture-text/);
+    return true;
+  });
+});
+
+test("explicit preview never writes and missing profile values fail closed", () => {
+  assert.equal(resolveWriteFlag(parseArgs(["install", "--write", "--dry-run"]).options), false);
+  assert.equal(resolveWriteFlag(parseArgs(["install", "--write", "false"]).options), false);
+  assert.equal(resolveSetupDryRun(parseArgs(["setup", "--no-write", "--dry-run=false"]).options), true);
+  assert.throws(() => parseArgs(["setup", "--profile", "--write"]), /non-empty/);
+});

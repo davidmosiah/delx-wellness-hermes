@@ -1,6 +1,8 @@
+import { saveProfileFile } from "./profile-path-safety.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { DEFAULT_PROFILE_NAME, resolveHermesHome, resolvePackageTemplatePath } from "./paths.js";
+import { assertNotSymlink, assertProfileName, assertSafeProfileMutation, isDefaultProfileName } from "./profile-path-safety.js";
 
 export const DAILY_OPERATOR_PROMPT = `Run the Delx Wellness Daily Operator loop.
 
@@ -39,13 +41,19 @@ export type DailyOperatorResult = {
 
 export async function createDailyOperatorFile(options: DailyOperatorOptions = {}): Promise<DailyOperatorResult> {
   const profileName = options.profileName ?? DEFAULT_PROFILE_NAME;
+  assertProfileName(profileName);
+  if (isDefaultProfileName(profileName) && options.write) {
+    throw new Error("Refusing to write DAILY_OPERATOR.md into the default Hermes profile. Use --profile delx-wellness.");
+  }
   const hermesHome = options.hermesHome ?? resolveHermesHome(profileName);
   const operatorPath = path.join(hermesHome, "DAILY_OPERATOR.md");
   const prompt = formatDailyOperatorPrompt();
 
   if (options.write) {
-    await fs.mkdir(path.dirname(operatorPath), { recursive: true });
-    await fs.copyFile(resolvePackageTemplatePath("DAILY_OPERATOR.md", options.packageRoot), operatorPath);
+    await assertSafeProfileMutation(profileName, hermesHome, options.hermesHome !== undefined);
+    await assertNotSymlink(operatorPath);
+    await fs.mkdir(path.dirname(operatorPath), { recursive: true, mode: 0o700 });
+    await saveProfileFile(operatorPath, await fs.readFile(resolvePackageTemplatePath("DAILY_OPERATOR.md", options.packageRoot)));
   }
 
   return {
